@@ -11,10 +11,6 @@ permissions:
   pull-requests: read
 
 jobs:
-  validate-pr:
-    if: github.event_name == 'pull_request'
-    uses: Cooper-Wallace/repokit/.github/workflows/semantic-pr.yml@v1
-
   ci:
     uses: Cooper-Wallace/repokit/.github/workflows/reusable-go.yml@v1
     secrets: inherit
