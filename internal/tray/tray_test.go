@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/color"
 	"image/png"
 	"net"
 	"net/http"
@@ -308,13 +309,54 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 		t.Fatalf("offline expected 64x64 image, got %dx%d", offImg.Bounds().Dx(), offImg.Bounds().Dy())
 	}
 
-	// Verify StateColor hex mappings
-	if got := StateColor(caffeine.StateActive, false); got.R != 0x00 || got.G != 0xe5 || got.B != 0xff {
+	// Verify warm espresso/crema StateColor hex mappings
+	if got := StateColor(caffeine.StateActive, false); got.R != 0xc9 || got.G != 0x8a || got.B != 0x4c || got.A != 0xff {
 		t.Fatalf("unexpected ACTIVE color: %+v", got)
 	}
-	if got := StateColor(caffeine.StateIdle, true); got.R != 0x4b || got.G != 0x55 || got.B != 0x63 {
+	if got := StateColor(caffeine.StateCooldown, false); got.R != 0xad || got.G != 0x6a || got.B != 0x3b || got.A != 0xff {
+		t.Fatalf("unexpected COOLDOWN color: %+v", got)
+	}
+	if got := StateColor(caffeine.StateOverride, false); got.R != 0xb5 || got.G != 0x76 || got.B != 0x42 || got.A != 0xff {
+		t.Fatalf("unexpected OVERRIDE color: %+v", got)
+	}
+	if got := StateColor(caffeine.StateWaitingApproval, false); got.R != 0xbd || got.G != 0x62 || got.B != 0x38 || got.A != 0xff {
+		t.Fatalf("unexpected WAITING_APPROVAL color: %+v", got)
+	}
+	if got := StateColor(caffeine.StateIdle, false); got.R != 0x6e || got.G != 0x59 || got.B != 0x4d || got.A != 0xff {
+		t.Fatalf("unexpected IDLE color: %+v", got)
+	}
+	if got := StateColor(caffeine.StateIdle, true); got.R != 0x4f || got.G != 0x42 || got.B != 0x3b || got.A != 0xff {
 		t.Fatalf("unexpected offline color: %+v", got)
 	}
+
+	// Verify rendered badge background, cup colors, and warning dot colors
+	assertPixelRGBA := func(label string, pngBytes []byte, x, y int, want color.RGBA) {
+		t.Helper()
+		decoded, err := png.Decode(bytes.NewReader(pngBytes))
+		if err != nil {
+			t.Fatalf("%s decode: %v", label, err)
+		}
+		got := color.RGBAModel.Convert(decoded.At(x, y)).(color.RGBA)
+		if got != want {
+			t.Fatalf("%s pixel (%d,%d) = %+v, want %+v", label, x, y, got, want)
+		}
+	}
+
+	activeBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateActive}, false)
+	assertPixelRGBA("active badge bg", activeBytes, 10, 32, color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff})
+	assertPixelRGBA("active cup", activeBytes, 28, 36, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
+
+	idleBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateIdle}, false)
+	assertPixelRGBA("idle cup", idleBytes, 28, 36, color.RGBA{R: 0xc9, G: 0xb9, B: 0xaa, A: 0xff})
+
+	assertPixelRGBA("offline cup", offlineBytes, 28, 36, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
+
+	warnActiveBytes := IconForStatus(caffeine.EngineStatus{
+		State:           caffeine.StateActive,
+		CircuitBreakers: caffeine.CircuitBreakerStatus{Tripped: true, Reason: "thermal limit"},
+	}, false)
+	assertPixelRGBA("warning dot fill", warnActiveBytes, 50, 14, color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff})
+	assertPixelRGBA("warning dot border", warnActiveBytes, 50, 6, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
 }
 
 func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {

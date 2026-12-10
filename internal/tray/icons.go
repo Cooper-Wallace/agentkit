@@ -27,22 +27,22 @@ var (
 // StateColor returns the RGBA badge ring color corresponding to an engine state.
 func StateColor(state caffeine.State, offline bool) color.RGBA {
 	if offline {
-		return color.RGBA{R: 0x4b, G: 0x55, B: 0x63, A: 0xff} // Dim Gray #4b5563
+		return color.RGBA{R: 0x4f, G: 0x42, B: 0x3b, A: 0xff} // Dim Warm Umber #4f423b
 	}
 
 	switch state {
 	case caffeine.StateActive:
-		return color.RGBA{R: 0x00, G: 0xe5, B: 0xff, A: 0xff} // Cyan #00e5ff
+		return color.RGBA{R: 0xc9, G: 0x8a, B: 0x4c, A: 0xff} // Warm Crema Gold #c98a4c (--accent-active)
 	case caffeine.StateCooldown:
-		return color.RGBA{R: 0xff, G: 0xb3, B: 0x00, A: 0xff} // Amber #ffb300
+		return color.RGBA{R: 0xad, G: 0x6a, B: 0x3b, A: 0xff} // Roasted Caramel #ad6a3b (--accent-cooldown)
 	case caffeine.StateOverride:
-		return color.RGBA{R: 0x29, G: 0x79, B: 0xff, A: 0xff} // Blue #2979ff
+		return color.RGBA{R: 0xb5, G: 0x76, B: 0x42, A: 0xff} // Amber Roast #b57642 (--accent-override)
 	case caffeine.StateWaitingApproval:
-		return color.RGBA{R: 0xff, G: 0x70, B: 0x43, A: 0xff} // Orange #ff7043
+		return color.RGBA{R: 0xbd, G: 0x62, B: 0x38, A: 0xff} // Burnt Sienna #bd6238 (--accent-approval)
 	case caffeine.StateIdle:
-		return color.RGBA{R: 0x6e, G: 0x7b, B: 0x8b, A: 0xff} // Muted Slate #6e7b8b
+		return color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff} // Muted Espresso #6e594d (--accent-idle)
 	default:
-		return color.RGBA{R: 0x6e, G: 0x7b, B: 0x8b, A: 0xff}
+		return color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff}
 	}
 }
 
@@ -75,13 +75,13 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, iconSize, iconSize))
 
 	ringColor := StateColor(state, offline)
-	bgColor := color.RGBA{R: 0x11, G: 0x18, B: 0x27, A: 0xff}
+	bgColor := color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff} // --bg-desktop
 
-	cupColor := color.RGBA{R: 0xf1, G: 0xf5, B: 0xf9, A: 0xff}
+	cupColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff} // --text-main
 	if offline {
-		cupColor = color.RGBA{R: 0x9c, G: 0xa3, B: 0xaf, A: 0xff}
+		cupColor = color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff} // --text-muted
 	} else if state == caffeine.StateIdle {
-		cupColor = color.RGBA{R: 0xcb, G: 0xd5, B: 0xe1, A: 0xff}
+		cupColor = color.RGBA{R: 0xc9, G: 0xb9, B: 0xaa, A: 0xff} // Soft warm cream
 	}
 
 	// 1. Circular dark badge with colored outer ring
@@ -164,13 +164,13 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 		}
 	}
 
-	// 6. Red warning badge dot (#e53935 with white border) in top-right corner
+	// 6. Circuit-breaker warning badge dot (#c4554d with #f4eee6 border) in top-right corner
 	if warning {
 		wx, wy := 50.0, 14.0
 		borderR := 9.0
 		dotR := 6.8
-		white := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-		red := color.RGBA{R: 0xe5, G: 0x39, B: 0x35, A: 0xff}
+		borderColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff} // --text-main
+		dotColor := color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff}    // --accent-danger
 		for y := 3; y <= 25; y++ {
 			for x := 39; x <= 61; x++ {
 				dist := math.Hypot(float64(x)-wx, float64(y)-wy)
@@ -179,11 +179,11 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 				}
 				outerAlpha := clamp01(borderR + 0.5 - dist)
 				if dist <= dotR {
-					c := lerpColor(white, red, clamp01(dotR-dist+0.5))
+					c := lerpColor(borderColor, dotColor, clamp01(dotR-dist+0.5))
 					c.A = uint8(math.Round(255.0 * outerAlpha))
 					blendPixel(img, x, y, c)
 				} else {
-					c := white
+					c := borderColor
 					c.A = uint8(math.Round(255.0 * outerAlpha))
 					blendPixel(img, x, y, c)
 				}
