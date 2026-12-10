@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CaffeineEventStream } from '../src/api/stream.js';
+import { CaffeineEventStream, type StreamConnectionState } from '../src/api/stream.js';
 import type { CaffeineStatusResponse } from '../src/types/state.js';
 
 class MockEventSource {
@@ -205,6 +205,60 @@ describe('CaffeineEventStream', () => {
     stream.disconnect();
     vi.advanceTimersByTime(2000);
     expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it('tracks connectionState transitions and emits typed SSE event callbacks', () => {
+    MockEventSource.autoOpen = false;
+    const stream = new CaffeineEventStream({
+      baseUrl: 'http://127.0.0.1:18820',
+      EventSourceClass: MockEventSource as unknown as typeof EventSource,
+    });
+
+    const states: StreamConnectionState[] = [];
+    const events: string[] = [];
+
+    stream.connect(
+      () => {},
+      () => {},
+      {
+        onConnectionStateChange: (st) => states.push(st),
+        onEvent: (evType) => events.push(evType),
+      }
+    );
+
+    expect(states).toEqual(['connecting']);
+    const mockES = MockEventSource.instances[0];
+    mockES.triggerOpen();
+    expect(states).toEqual(['connecting', 'live']);
+
+    mockES.dispatchEvent('state_change', { state: 'ACTIVE' });
+    mockES.dispatchEvent('heartbeat', { state: 'ACTIVE' });
+    expect(events).toEqual(['state_change', 'heartbeat']);
+
+    mockES.onerror?.(new Error('drop'));
+    expect(states).toEqual(['connecting', 'live', 'reconnecting']);
+
+    stream.disconnect();
+    expect(states).toEqual(['connecting', 'live', 'reconnecting', 'offline']);
+  });
+
+  it('resolves default stream baseUrl from window.location.origin when served over http:', () => {
+    (globalThis as any).window = {
+      location: {
+        protocol: 'http:',
+        origin: 'http://127.0.0.1:21000',
+      },
+    };
+    try {
+      const stream = new CaffeineEventStream({
+        EventSourceClass: MockEventSource as unknown as typeof EventSource,
+      });
+      stream.connect(() => {});
+      expect(MockEventSource.instances[0].url).toBe('http://127.0.0.1:21000/events');
+      stream.disconnect();
+    } finally {
+      delete (globalThis as any).window;
+    }
   });
 
   describe('Guarded Failure Handling', () => {

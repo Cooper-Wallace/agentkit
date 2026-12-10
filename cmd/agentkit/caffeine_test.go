@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,23 @@ func TestCLI_CaffeineHelpAndUnknown(t *testing.T) {
 	code = RunCaffeine("caffeine", []string{"help"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("expected code 0 for help, got %d", code)
+	}
+	helpOut := stdout.String()
+	if !strings.Contains(helpOut, "tray [--port <port>]") {
+		t.Fatalf("expected help output to list tray subcommand, got:\n%s", helpOut)
+	}
+	if !strings.Contains(helpOut, "--daemon-only") {
+		t.Fatalf("expected help output to list --daemon-only, got:\n%s", helpOut)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = RunCaffeine("caffeine", []string{"tray", "--help"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected code 0 for tray --help, got %d", code)
+	}
+	if !strings.Contains(strings.ToLower(stdout.String()), "system tray") {
+		t.Fatalf("expected tray --help to mention system tray, got:\n%s", stdout.String())
 	}
 
 	stdout.Reset()
@@ -334,9 +352,31 @@ func TestCLI_Autostart(t *testing.T) {
 	// Invalid action flag
 	stdout.Reset()
 	stderr.Reset()
-	code = RunCaffeine("caffeine", []string{"autostart", "--invalid"}, &stdout, &stderr)
+	code = RunCaffeine("caffeine", []string{"autostart", "--unknown"}, &stdout, &stderr)
 	if code != 1 {
-		t.Fatalf("expected code 1 for invalid autostart flag")
+		t.Fatalf("expected code 1 for invalid autostart flag, got %d", code)
+	}
+
+	// Daemon-only enable writes daemon command in desktop entry
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	stdout.Reset()
+	stderr.Reset()
+	code = RunCaffeine("caffeine", []string{"autostart", "--enable", "--daemon-only"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("autostart --enable --daemon-only failed: %s", stderr.String())
+	}
+	statusOut := stdout.String()
+	const prefix = "Successfully enabled desktop autostart at: "
+	if !strings.Contains(statusOut, prefix) {
+		t.Fatalf("unexpected enable output: %s", statusOut)
+	}
+	entryPath := strings.TrimSpace(strings.TrimPrefix(statusOut, prefix))
+	entryBytes, err := os.ReadFile(entryPath)
+	if err != nil {
+		t.Fatalf("failed to read autostart file %s: %v", entryPath, err)
+	}
+	if !strings.Contains(string(entryBytes), "caffeine daemon") {
+		t.Fatalf("expected --daemon-only autostart entry to invoke caffeine daemon, got:\n%s", string(entryBytes))
 	}
 }
 

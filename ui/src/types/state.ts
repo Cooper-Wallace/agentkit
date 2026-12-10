@@ -11,11 +11,15 @@ export interface AgentLease {
 export interface HardwareStatus {
   battery_percent?: number;
   is_charging?: boolean;
+  has_battery?: boolean;
   cpu_temp_c?: number;
   lid_closed?: boolean;
+  has_lid?: boolean;
 }
 
 export interface CircuitBreakers {
+  tripped?: boolean;
+  reason?: string;
   battery_tripped?: boolean;
   thermal_tripped?: boolean;
   lid_tripped?: boolean;
@@ -27,6 +31,7 @@ export interface StateTransitionEvent {
   from: CaffeineState;
   to: CaffeineState;
   reason: string;
+  session_id?: string;
 }
 
 export interface CaffeineStatusResponse {
@@ -35,6 +40,7 @@ export interface CaffeineStatusResponse {
   lock_held: boolean;
   cooldown_remaining_seconds: number;
   override_remaining_seconds: number;
+  override_active?: boolean;
   active_leases: AgentLease[];
   hardware?: HardwareStatus;
   circuit_breakers?: CircuitBreakers;

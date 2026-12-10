@@ -18,6 +18,13 @@ if ! command -v go >/dev/null 2>&1; then
     fi
 fi
 
+if command -v npm >/dev/null 2>&1 && [[ -f "${SCRIPT_DIR}/ui/package.json" && -d "${SCRIPT_DIR}/ui/node_modules" ]]; then
+    echo -e "\033[1;34m[INFO]\033[0m Building embedded TypeScript dashboard bundle..."
+    (cd "${SCRIPT_DIR}/ui" && npm run build)
+else
+    echo -e "\033[1;34m[INFO]\033[0m Using pre-built ui/dist assets for embedded dashboard..."
+fi
+
 echo -e "\033[1;34m[INFO]\033[0m Compiling agentkit from source..."
 cd "$SCRIPT_DIR"
 go build -ldflags="-s -w" -o "${TARGET_BIN}" ./cmd/agentkit

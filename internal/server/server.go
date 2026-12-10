@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"strconv"
@@ -13,12 +14,14 @@ import (
 	"time"
 
 	"github.com/Cooper-Wallace/agentkit/internal/caffeine"
+	"github.com/Cooper-Wallace/agentkit/ui"
 )
 
 // ServerConfig configures the loopback HTTP and SSE service.
 type ServerConfig struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	StaticFS fs.FS  `json:"-"`
 }
 
 // DefaultServerConfig returns the default configuration binding to 127.0.0.1:18820.
@@ -34,6 +37,8 @@ type Server struct {
 	config     ServerConfig
 	engine     *caffeine.Engine
 	ownsEngine bool
+	staticFS   fs.FS
+	fileServer http.Handler
 	httpServer *http.Server
 	listener   net.Listener
 	mu         sync.Mutex
@@ -51,10 +56,24 @@ func NewServer(cfg ServerConfig, eng *caffeine.Engine) *Server {
 		cfg.Host = "127.0.0.1"
 	}
 
+	staticFS := cfg.StaticFS
+	if staticFS == nil {
+		if distFS, err := ui.DistFS(); err == nil {
+			staticFS = distFS
+		}
+	}
+
+	var fileServer http.Handler
+	if staticFS != nil {
+		fileServer = http.FileServer(http.FS(staticFS))
+	}
+
 	s := &Server{
 		config:     cfg,
 		engine:     eng,
 		ownsEngine: owns,
+		staticFS:   staticFS,
+		fileServer: fileServer,
 	}
 
 	mux := http.NewServeMux()
@@ -69,6 +88,7 @@ func NewServer(cfg ServerConfig, eng *caffeine.Engine) *Server {
 	mux.HandleFunc("/history", s.handleHistory)
 	mux.HandleFunc("/v1/history", s.handleHistory)
 	mux.HandleFunc("/events", s.handleEvents)
+	mux.HandleFunc("/", s.handleUI)
 
 	s.httpServer = &http.Server{
 		Handler:      mux,
@@ -355,4 +375,59 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+const fallbackDashboardHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentKit Caffeine</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem; background: #0f172a; color: #e2e8f0; }
+    a { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <h1>AgentKit Caffeine</h1>
+  <p>The caffeine daemon is running, but embedded dashboard UI assets are unavailable.</p>
+  <p>View live daemon telemetry at <a href="/status">/status</a>.</p>
+</body>
+</html>
+`
+
+func (s *Server) hasIndexHTML() bool {
+	if s.staticFS == nil {
+		return false
+	}
+	f, err := s.staticFS.Open("index.html")
+	if err != nil {
+		return false
+	}
+	info, statErr := f.Stat()
+	_ = f.Close()
+	return statErr == nil && !info.IsDir()
+}
+
+// handleUI serves the embedded dashboard UI or a fallback status page when UI assets are unavailable.
+func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		sendJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+
+	if !s.hasIndexHTML() || s.fileServer == nil {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = io.WriteString(w, fallbackDashboardHTML)
+			}
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+
+	s.fileServer.ServeHTTP(w, r)
 }

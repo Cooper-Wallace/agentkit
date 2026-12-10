@@ -483,6 +483,7 @@ describe('mountCaffeineDock Application Integration', () => {
     const dock = mountCaffeineDock(container as unknown as HTMLElement);
 
     const overrideSpy = vi.spyOn(dock.client, 'override').mockResolvedValue(true);
+    const releaseOverrideSpy = vi.spyOn(dock.client, 'releaseOverride').mockResolvedValue(true);
     const cancelSpy = vi.spyOn(dock.client, 'cancel').mockResolvedValue(true);
     const notifySpy = vi.spyOn(dock.client, 'notify').mockResolvedValue(true);
     const getStatusSpy = vi.spyOn(dock.client, 'getStatus').mockResolvedValue(activeStatusPayload);
@@ -497,9 +498,9 @@ describe('mountCaffeineDock Application Integration', () => {
     expect(notifySpy).toHaveBeenCalledTimes(1);
     expect(notifySpy).toHaveBeenCalledWith('user-dismiss', 'idle');
 
-    // 3. Sleep Now (calls override('0s'))
+    // 3. Sleep Now (calls releaseOverride())
     dock.pill.expandedCard.controls.sleepBtn.click();
-    expect(overrideSpy).toHaveBeenCalledWith('0s');
+    expect(releaseOverrideSpy).toHaveBeenCalledTimes(1);
 
     // 4. Cancel
     dock.pill.expandedCard.controls.cancelBtn.click();

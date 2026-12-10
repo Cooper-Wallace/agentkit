@@ -2,11 +2,24 @@ import './styles/glassmorphism.css';
 import { CaffeineClient } from './api/client.js';
 import { CaffeineEventStream } from './api/stream.js';
 import { DockPill, type DockPosition } from './components/DockPill.js';
+import { ExpandedCard } from './components/ExpandedCard.js';
+import { Controls } from './components/Controls.js';
+import { PulseRing } from './components/PulseRing.js';
+import { TrayDashboard } from './components/TrayDashboard.js';
 import type { CaffeineStatusResponse } from './types/state.js';
 
-export { DockPill, CaffeineClient, CaffeineEventStream };
+export {
+  DockPill,
+  ExpandedCard,
+  Controls,
+  PulseRing,
+  TrayDashboard,
+  CaffeineClient,
+  CaffeineEventStream,
+};
 export type * from './types/state.js';
 export type { DockPosition } from './components/DockPill.js';
+export type { StreamConnectionState } from './api/stream.js';
 
 export interface MountCaffeineDockOptions {
   baseUrl?: string;
@@ -21,6 +34,19 @@ export interface MountCaffeineDockResult {
   destroy: () => void;
 }
 
+export interface MountCaffeineDashboardOptions {
+  baseUrl?: string;
+  autoConnect?: boolean;
+}
+
+export interface MountCaffeineDashboardResult {
+  dashboard: TrayDashboard;
+  client: CaffeineClient;
+  stream: CaffeineEventStream;
+  refresh: () => Promise<void>;
+  destroy: () => void;
+}
+
 const FALLBACK_IDLE_STATUS: CaffeineStatusResponse = {
   state: 'idle',
   active_inhibitor: 'none',
@@ -29,6 +55,128 @@ const FALLBACK_IDLE_STATUS: CaffeineStatusResponse = {
   override_remaining_seconds: 0,
   active_leases: [],
 };
+
+export function mountCaffeineDashboard(
+  container: HTMLElement,
+  options?: MountCaffeineDashboardOptions
+): MountCaffeineDashboardResult {
+  const baseUrl = options?.baseUrl;
+  const autoConnect = options?.autoConnect !== false;
+
+  const client = new CaffeineClient({ baseUrl });
+  const stream = new CaffeineEventStream({ baseUrl });
+
+  const refreshStatus = async () => {
+    try {
+      const status = await client.getStatus();
+      dashboard.setError(null);
+      dashboard.updateStatus(status);
+    } catch (err: any) {
+      console.debug('Failed to refresh status:', err);
+      throw err;
+    }
+  };
+
+  const refreshHistory = async () => {
+    try {
+      const entries = await client.getHistory();
+      dashboard.updateHistory(entries);
+    } catch (err) {
+      console.debug('Failed to refresh history:', err);
+    }
+  };
+
+  const refresh = async () => {
+    await Promise.allSettled([refreshStatus(), refreshHistory()]);
+  };
+
+  const dashboard = new TrayDashboard({
+    onAction: {
+      onForceAwake: (duration: string) => {
+        client
+          .override(duration)
+          .then(() => {
+            dashboard.setError(null);
+            return refresh();
+          })
+          .catch((err: any) => {
+            console.debug('onForceAwake error:', err);
+            dashboard.setError(err?.message || 'Failed to activate Force Awake override');
+          });
+      },
+      onReleaseLock: () => {
+        const action =
+          dashboard.currentStatus?.state === 'override'
+            ? client.releaseOverride()
+            : client.cancel();
+        action
+          .then(() => {
+            dashboard.setError(null);
+            return refresh();
+          })
+          .catch((err: any) => {
+            console.debug('onReleaseLock error:', err);
+            dashboard.setError(err?.message || 'Failed to release sleep lock');
+          });
+      },
+    },
+  });
+
+  container.appendChild(dashboard.element);
+
+  if (autoConnect) {
+    client
+      .getStatus()
+      .then((status) => {
+        dashboard.setError(null);
+        dashboard.updateStatus(status);
+      })
+      .catch((err) => {
+        console.debug('Caffeine daemon offline, falling back to idle:', err);
+        dashboard.updateStatus(FALLBACK_IDLE_STATUS);
+        dashboard.setError('Caffeine daemon offline — retrying connection');
+      });
+
+    void refreshHistory();
+
+    stream.connect(
+      (status) => {
+        dashboard.setError(null);
+        dashboard.updateStatus(status);
+      },
+      (err) => {
+        console.debug('Caffeine stream reconnecting...', err);
+      },
+      {
+        onEvent: (eventType) => {
+          if (eventType === 'state_change') {
+            void refreshHistory();
+          }
+        },
+        onConnectionStateChange: (connState) => {
+          dashboard.setConnectionState(connState);
+        },
+      }
+    );
+  }
+
+  const destroy = () => {
+    stream.disconnect();
+    if (typeof (dashboard.element as any).remove === 'function') {
+      (dashboard.element as any).remove();
+    } else if (dashboard.element.parentElement) {
+      dashboard.element.parentElement.removeChild(dashboard.element);
+    }
+  };
+
+  return {
+    dashboard,
+    client,
+    stream,
+    refresh,
+    destroy,
+  };
+}
 
 export function mountCaffeineDock(
   container: HTMLElement,
@@ -79,7 +227,7 @@ export function mountCaffeineDock(
       },
       onSleep: () => {
         client
-          .override('0s')
+          .releaseOverride()
           .then(refreshStatus)
           .catch((err) => {
             console.debug('onSleep error:', err);
@@ -161,15 +309,15 @@ export function mountCaffeineDock(
   };
 }
 
-export default mountCaffeineDock;
+export default mountCaffeineDashboard;
 
 // Auto-mount in browser if document and #app exist
 if (typeof document !== 'undefined') {
   const appContainer = document.getElementById('app');
   if (appContainer) {
-    const dock = mountCaffeineDock(appContainer);
+    const dashboard = mountCaffeineDashboard(appContainer);
     if (typeof window !== 'undefined') {
-      (window as any).__caffeineDock = dock;
+      (window as any).__caffeineDashboard = dashboard;
     }
   }
 }

@@ -12,6 +12,7 @@ type Options struct {
 	BaseDir      string `json:"base_dir,omitempty"`
 	AgentkitPath string `json:"agentkit_path,omitempty"`
 	OS           string `json:"os,omitempty"`
+	DaemonOnly   bool   `json:"daemon_only,omitempty"`
 }
 
 // StatusInfo describes the current autostart persistence status.
@@ -95,20 +96,27 @@ func (m *Manager) Enable() (StatusInfo, error) {
 
 	bin := m.resolveAgentkitBin()
 
+	subcommand := "tray"
+	comment := "System tray and sleep inhibition power guard for AI agent workflows"
+	if m.options.DaemonOnly {
+		subcommand = "daemon"
+		comment = "Sleep inhibition and ambient power management for AI agent workflows"
+	}
+
 	var content string
 	if m.targetOS() == "windows" {
-		content = fmt.Sprintf("@echo off\r\nstart \"\" \"%s\" caffeine daemon\r\n", bin)
+		content = fmt.Sprintf("@echo off\r\nstart \"\" \"%s\" caffeine %s\r\n", bin, subcommand)
 	} else {
 		content = fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=AgentKit Caffeine
-Comment=Sleep inhibition and ambient power management for AI agent workflows
-Exec=%s caffeine daemon
+Comment=%s
+Exec=%s caffeine %s
 Icon=utilities-system-monitor
 Terminal=false
 Categories=Utility;
 X-GNOME-Autostart-enabled=true
-`, bin)
+`, comment, bin, subcommand)
 	}
 
 	if err := os.WriteFile(path, []byte(content), 0755); err != nil {

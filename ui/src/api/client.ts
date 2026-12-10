@@ -24,6 +24,19 @@ export interface CaffeineClientConfig {
   fetchFn?: typeof fetch;
 }
 
+export function resolveDefaultBaseUrl(): string {
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+    window.location.origin &&
+    window.location.origin !== 'null'
+  ) {
+    return window.location.origin;
+  }
+  return 'http://127.0.0.1:18820';
+}
+
 export function normalizeState(rawState: unknown): CaffeineState {
   if (typeof rawState !== 'string') return 'idle';
   const s = rawState.trim().toLowerCase();
@@ -78,13 +91,19 @@ export function normalizeCaffeineStatus(raw: any): CaffeineStatusResponse {
     ? {
         battery_percent: raw.hardware.battery_percent !== undefined ? Number(raw.hardware.battery_percent) : undefined,
         is_charging: raw.hardware.is_charging ?? raw.hardware.battery_charging,
+        ...(raw.hardware.has_battery !== undefined ? { has_battery: Boolean(raw.hardware.has_battery) } : {}),
         cpu_temp_c: raw.hardware.cpu_temp_c !== undefined ? Number(raw.hardware.cpu_temp_c) : undefined,
         lid_closed: raw.hardware.lid_closed !== undefined ? Boolean(raw.hardware.lid_closed) : undefined,
+        ...(raw.hardware.has_lid !== undefined ? { has_lid: Boolean(raw.hardware.has_lid) } : {}),
       }
     : undefined;
 
   const circuit_breakers = raw.circuit_breakers
     ? {
+        ...(raw.circuit_breakers.tripped !== undefined ? { tripped: Boolean(raw.circuit_breakers.tripped) } : {}),
+        ...(raw.circuit_breakers.reason !== undefined && raw.circuit_breakers.reason !== ''
+          ? { reason: String(raw.circuit_breakers.reason) }
+          : {}),
         battery_tripped: raw.circuit_breakers.battery_tripped !== undefined ? Boolean(raw.circuit_breakers.battery_tripped) : undefined,
         thermal_tripped: raw.circuit_breakers.thermal_tripped !== undefined ? Boolean(raw.circuit_breakers.thermal_tripped) : undefined,
         lid_tripped: raw.circuit_breakers.lid_tripped !== undefined ? Boolean(raw.circuit_breakers.lid_tripped) : undefined,
@@ -98,6 +117,7 @@ export function normalizeCaffeineStatus(raw: any): CaffeineStatusResponse {
         from: normalizeState(h.from ?? h.from_state),
         to: normalizeState(h.to ?? h.to_state),
         reason: String(h.reason || ''),
+        ...(h.session_id ? { session_id: String(h.session_id) } : {}),
       }))
     : undefined;
 
@@ -107,6 +127,7 @@ export function normalizeCaffeineStatus(raw: any): CaffeineStatusResponse {
     lock_held,
     cooldown_remaining_seconds,
     override_remaining_seconds,
+    ...(raw.override_active !== undefined ? { override_active: Boolean(raw.override_active) } : {}),
     active_leases,
     hardware,
     circuit_breakers,
@@ -119,7 +140,7 @@ export class CaffeineClient {
   private readonly fetchFn: typeof fetch;
 
   constructor(config: CaffeineClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? 'http://127.0.0.1:18820').replace(/\/+$/, '');
+    this.baseUrl = (config.baseUrl ?? resolveDefaultBaseUrl()).replace(/\/+$/, '');
     this.fetchFn = config.fetchFn ?? globalThis.fetch?.bind(globalThis);
   }
 
@@ -195,15 +216,29 @@ export class CaffeineClient {
     return true;
   }
 
-  async override(duration?: string): Promise<boolean> {
+  async setOverride(enabled: boolean, duration?: string): Promise<boolean> {
+    const body = enabled
+      ? {
+          enabled: true,
+          duration: duration ? duration.trim() : '',
+        }
+      : {
+          enabled: false,
+        };
+
     await this.request('/override', {
       method: 'POST',
-      body: JSON.stringify({
-        enabled: true,
-        duration: duration ? duration.trim() : '',
-      }),
+      body: JSON.stringify(body),
     });
     return true;
+  }
+
+  async override(duration?: string): Promise<boolean> {
+    return this.setOverride(true, duration);
+  }
+
+  async releaseOverride(): Promise<boolean> {
+    return this.setOverride(false);
   }
 
   async cancel(): Promise<boolean> {
@@ -223,6 +258,7 @@ export class CaffeineClient {
       from: normalizeState(entry.from ?? entry.from_state),
       to: normalizeState(entry.to ?? entry.to_state),
       reason: String(entry.reason || ''),
+      ...(entry.session_id ? { session_id: String(entry.session_id) } : {}),
     }));
   }
 }

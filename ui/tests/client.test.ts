@@ -1,5 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CaffeineClient, CaffeineAPIError, normalizeState, normalizeCaffeineStatus } from '../src/api/client.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  CaffeineClient,
+  CaffeineAPIError,
+  normalizeState,
+  normalizeCaffeineStatus,
+  resolveDefaultBaseUrl,
+} from '../src/api/client.js';
 
 describe('CaffeineClient', () => {
   let mockFetch: ReturnType<typeof vi.fn>;
@@ -78,7 +84,34 @@ describe('CaffeineClient', () => {
         lid_closed: false,
       });
       expect(normalized.circuit_breakers).toEqual({
+        tripped: false,
         battery_tripped: false,
+        thermal_tripped: false,
+        lid_tripped: false,
+        ceiling_tripped: false,
+      });
+    });
+
+    it('preserves circuit_breakers.tripped and circuit_breakers.reason when tripped', () => {
+      const raw = {
+        state: 'IDLE',
+        inhibited: false,
+        leases: [],
+        circuit_breakers: {
+          tripped: true,
+          reason: 'battery level 8% below 10% safety floor',
+          battery_tripped: true,
+          thermal_tripped: false,
+          lid_tripped: false,
+          ceiling_tripped: false,
+        },
+      };
+
+      const normalized = normalizeCaffeineStatus(raw);
+      expect(normalized.circuit_breakers).toEqual({
+        tripped: true,
+        reason: 'battery level 8% below 10% safety floor',
+        battery_tripped: true,
         thermal_tripped: false,
         lid_tripped: false,
         ceiling_tripped: false,
@@ -148,7 +181,51 @@ describe('CaffeineClient', () => {
     });
   });
 
-  describe('override and cancel', () => {
+  describe('default baseUrl resolution', () => {
+    afterEach(() => {
+      delete (globalThis as any).window;
+    });
+
+    it('falls back to http://127.0.0.1:18820 in Node/non-browser environments', () => {
+      delete (globalThis as any).window;
+      expect(resolveDefaultBaseUrl()).toBe('http://127.0.0.1:18820');
+    });
+
+    it('uses window.location.origin when running over http: or https:', async () => {
+      (globalThis as any).window = {
+        location: {
+          protocol: 'http:',
+          origin: 'http://127.0.0.1:19999',
+        },
+      };
+      expect(resolveDefaultBaseUrl()).toBe('http://127.0.0.1:19999');
+
+      const autoClient = new CaffeineClient({ fetchFn: mockFetch as unknown as typeof fetch });
+      mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ state: 'IDLE' }), { status: 200 }));
+      await autoClient.getStatus();
+      expect(mockFetch).toHaveBeenCalledWith('http://127.0.0.1:19999/status', expect.anything());
+
+      (globalThis as any).window = {
+        location: {
+          protocol: 'https:',
+          origin: 'https://caffeine.local:8443',
+        },
+      };
+      expect(resolveDefaultBaseUrl()).toBe('https://caffeine.local:8443');
+    });
+
+    it('falls back to http://127.0.0.1:18820 for file: protocol', () => {
+      (globalThis as any).window = {
+        location: {
+          protocol: 'file:',
+          origin: 'null',
+        },
+      };
+      expect(resolveDefaultBaseUrl()).toBe('http://127.0.0.1:18820');
+    });
+  });
+
+  describe('override, releaseOverride, setOverride, and cancel', () => {
     it('sends POST to /override with duration', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ status: 'OK' }), { status: 200 })
@@ -161,6 +238,48 @@ describe('CaffeineClient', () => {
         expect.objectContaining({
           method: 'POST',
           body: JSON.stringify({ enabled: true, duration: '30m' }),
+        })
+      );
+    });
+
+    it('releaseOverride sends POST to /override with { enabled: false }', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ state: 'IDLE' }), { status: 200 })
+      );
+
+      const result = await client.releaseOverride();
+      expect(result).toBe(true);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://127.0.0.1:18820/override',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ enabled: false }),
+        })
+      );
+    });
+
+    it('setOverride toggles enabled flag and optional duration', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ state: 'OVERRIDE' }), { status: 200 })
+      );
+      await client.setOverride(true, '1h');
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        'http://127.0.0.1:18820/override',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ enabled: true, duration: '1h' }),
+        })
+      );
+
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ state: 'IDLE' }), { status: 200 })
+      );
+      await client.setOverride(false);
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        'http://127.0.0.1:18820/override',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ enabled: false }),
         })
       );
     });
