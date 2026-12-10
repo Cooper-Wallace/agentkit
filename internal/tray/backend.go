@@ -16,6 +16,8 @@ type MenuItemHandle interface {
 	SetTitle(title string)
 	Enable()
 	Disable()
+	Show()
+	Hide()
 }
 
 // Backend abstracts system tray operations so controllers can be tested without a desktop session.
@@ -52,6 +54,14 @@ func (m *systrayMenuItem) Enable() {
 
 func (m *systrayMenuItem) Disable() {
 	m.item.Disable()
+}
+
+func (m *systrayMenuItem) Show() {
+	m.item.Show()
+}
+
+func (m *systrayMenuItem) Hide() {
+	m.item.Hide()
 }
 
 // SystrayBackend implements Backend using fyne.io/systray.

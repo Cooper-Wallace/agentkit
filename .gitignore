@@ -46,7 +46,6 @@ ${SQLITE_DEV_DB}
 
 # Node / Frontend UI
 node_modules/
-!ui/dist/
-!ui/dist/**
+ui/dist/
 
 

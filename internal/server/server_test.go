@@ -6,11 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/Cooper-Wallace/agentkit/internal/caffeine"
@@ -313,104 +311,4 @@ func TestServer_DefaultsAndMethods(t *testing.T) {
 		t.Fatalf("expected default port 18820, got %d", srv.Port())
 	}
 	_ = srv.Stop(context.Background())
-}
-
-func TestServer_DashboardUI(t *testing.T) {
-	srv, cleanup := startTestServer(t)
-	defer cleanup()
-
-	baseURL := fmt.Sprintf("http://%s", srv.Addr())
-
-	resp, err := http.Get(baseURL + "/")
-	if err != nil {
-		t.Fatalf("GET / error: %v", err)
-	}
-	bodyBytes, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 for GET /, got %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Fatalf("expected text/html Content-Type, got %q", ct)
-	}
-	if !strings.Contains(string(bodyBytes), "AgentKit Caffeine") {
-		t.Fatalf("expected embedded index.html to contain %q, got %s", "AgentKit Caffeine", string(bodyBytes))
-	}
-
-	// Missing asset returns 404
-	missingResp, err := http.Get(baseURL + "/missing.js")
-	if err != nil {
-		t.Fatalf("GET /missing.js error: %v", err)
-	}
-	_ = missingResp.Body.Close()
-	if missingResp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for /missing.js, got %d", missingResp.StatusCode)
-	}
-}
-
-func TestServer_DashboardUIGuardedFailures(t *testing.T) {
-	mockInh := caffeine.NewMockInhibitor()
-	mockHW := caffeine.NewMockHardwareReader()
-	eng := caffeine.NewEngine(caffeine.DefaultEngineConfig(), mockInh, mockHW)
-	defer func() { _ = eng.Close() }()
-
-	srv := NewServer(ServerConfig{
-		Host:     "127.0.0.1",
-		Port:     0,
-		StaticFS: fstest.MapFS{},
-	}, eng)
-	if err := srv.Start(); err != nil {
-		t.Fatalf("failed to start server: %v", err)
-	}
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = srv.Stop(ctx)
-	}()
-
-	baseURL := fmt.Sprintf("http://%s", srv.Addr())
-
-	// Empty StaticFS degrades safely to fallback HTML on GET /
-	resp, err := http.Get(baseURL + "/")
-	if err != nil {
-		t.Fatalf("GET / error: %v", err)
-	}
-	bodyBytes, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 fallback HTML on GET /, got %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Fatalf("expected text/html Content-Type, got %q", ct)
-	}
-	bodyStr := string(bodyBytes)
-	if !strings.Contains(bodyStr, "/status") || !strings.Contains(bodyStr, "unavailable") {
-		t.Fatalf("expected fallback HTML mentioning unavailable assets and /status link, got %s", bodyStr)
-	}
-
-	// Missing path on empty StaticFS returns 404
-	missingResp, err := http.Get(baseURL + "/missing.js")
-	if err != nil {
-		t.Fatalf("GET /missing.js error: %v", err)
-	}
-	_ = missingResp.Body.Close()
-	if missingResp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for /missing.js on empty StaticFS, got %d", missingResp.StatusCode)
-	}
-
-	// POST / returns 405 Method Not Allowed JSON error
-	postResp, err := http.Post(baseURL+"/", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatalf("POST / error: %v", err)
-	}
-	postBody, _ := io.ReadAll(postResp.Body)
-	_ = postResp.Body.Close()
-	if postResp.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405 for POST /, got %d", postResp.StatusCode)
-	}
-	if !strings.Contains(string(postBody), "method not allowed") {
-		t.Fatalf("expected JSON method not allowed error, got %s", string(postBody))
-	}
 }
