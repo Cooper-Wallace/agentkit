@@ -264,7 +264,7 @@ func (c *Controller) Run(ctx context.Context) error {
 			for {
 				select {
 				case <-runCtx.Done():
-					requestQuit()
+					go requestQuit()
 					return
 				case <-override30m.Clicked():
 					c.triggerOverride(runCtx, "30m", applyStatus)
@@ -277,7 +277,7 @@ func (c *Controller) Run(ctx context.Context) error {
 				case <-releaseItem.Clicked():
 					c.triggerCancel(runCtx, applyStatus)
 				case <-quitItem.Clicked():
-					requestQuit()
+					go requestQuit()
 					return
 				}
 			}

@@ -1381,3 +1381,116 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 	}
 	_ = handlerClosed.Load()
 }
+
+type syncOnExitBackend struct {
+	*mockBackend
+	exitMu sync.Mutex
+	onExit func()
+}
+
+func newSyncOnExitBackend() *syncOnExitBackend {
+	return &syncOnExitBackend{
+		mockBackend: newMockBackend(),
+	}
+}
+
+func (b *syncOnExitBackend) Run(onReady func(), onExit func()) {
+	b.runCount.Add(1)
+	b.exitMu.Lock()
+	b.onExit = onExit
+	b.exitMu.Unlock()
+	if onReady != nil {
+		onReady()
+	}
+	close(b.readyCh)
+	<-b.quitCh
+}
+
+func (b *syncOnExitBackend) Quit() {
+	b.quitOnce.Do(func() {
+		b.exitMu.Lock()
+		onExit := b.onExit
+		b.exitMu.Unlock()
+		if onExit != nil {
+			// Simulate Windows fyne.io/systray calling onExit synchronously on the Quit caller goroutine.
+			onExit()
+		}
+		close(b.quitCh)
+	})
+}
+
+func TestController_Run_SynchronousOnExitNoDeadlock(t *testing.T) {
+	cases := []struct {
+		name    string
+		trigger func(mb *mockBackend, cancel context.CancelFunc)
+	}{
+		{
+			name: "quit menu item",
+			trigger: func(mb *mockBackend, _ context.CancelFunc) {
+				quitItem := mb.ItemByIndex(5)
+				if quitItem == nil {
+					t.Fatal("missing quit menu item")
+				}
+				quitItem.Click()
+			},
+		},
+		{
+			name: "context cancel",
+			trigger: func(_ *mockBackend, cancel context.CancelFunc) {
+				cancel()
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sb := newSyncOnExitBackend()
+			port := unusedLoopbackPort(t)
+			var srvRef *trackingEmbeddedServer
+
+			ctrl := NewController(Config{
+				Host:         "127.0.0.1",
+				Port:         port,
+				Backend:      sb,
+				CheckDesktop: func() error { return nil },
+				StartEmbeddedDaemon: func(host string, p int) (EmbeddedServer, error) {
+					eng := caffeine.NewEngine(caffeine.DefaultEngineConfig(), caffeine.NewMockInhibitor(), caffeine.NewMockHardwareReader())
+					s := server.NewServer(server.ServerConfig{Host: host, Port: p}, eng)
+					if err := s.Start(); err != nil {
+						_ = eng.Close()
+						return nil, err
+					}
+					srvRef = &trackingEmbeddedServer{Server: s}
+					return srvRef, nil
+				},
+			})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			errCh := make(chan error, 1)
+			go func() {
+				errCh <- ctrl.Run(ctx)
+			}()
+
+			<-sb.readyCh
+			tc.trigger(sb.mockBackend, cancel)
+
+			select {
+			case err := <-errCh:
+				if err != nil {
+					t.Fatalf("Controller.Run returned error: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("Controller.Run deadlocked with synchronous Quit -> onExit")
+			}
+
+			if srvRef != nil {
+				_ = srvRef.Engine().Close()
+				if !srvRef.stopped.Load() {
+					t.Fatal("expected embedded server Stop to be called on exit")
+				}
+			}
+		})
+	}
+}
