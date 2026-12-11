@@ -119,18 +119,20 @@ func (m *mockMenuItem) FindChild(title string) *mockMenuItem {
 
 // mockBackend implements Backend in a thread-safe manner for testing.
 type mockBackend struct {
-	mu          sync.RWMutex
-	icon        []byte
-	title       string
-	tooltip     string
-	onTapped    func()
-	onTappedSet bool
-	items       []*mockMenuItem
-	seps        int
-	readyCh     chan struct{}
-	quitCh      chan struct{}
-	quitOnce    sync.Once
-	runCount    atomic.Int32
+	mu                  sync.RWMutex
+	icon                []byte
+	title               string
+	tooltip             string
+	lastTooltipTitle    string
+	lastTooltipSubtitle string
+	onTapped            func()
+	onTappedSet         bool
+	items               []*mockMenuItem
+	seps                int
+	readyCh             chan struct{}
+	quitCh              chan struct{}
+	quitOnce            sync.Once
+	runCount            atomic.Int32
 }
 
 func newMockBackend() *mockBackend {
@@ -183,6 +185,20 @@ func (b *mockBackend) SetTitle(title string) {
 func (b *mockBackend) SetTooltip(tooltip string) {
 	b.mu.Lock()
 	b.tooltip = tooltip
+	b.lastTooltipTitle = tooltip
+	b.lastTooltipSubtitle = ""
+	b.mu.Unlock()
+}
+
+func (b *mockBackend) SetRichTooltip(title, subtitle string) {
+	b.mu.Lock()
+	b.lastTooltipTitle = title
+	b.lastTooltipSubtitle = subtitle
+	if subtitle != "" {
+		b.tooltip = title + "\n" + subtitle
+	} else {
+		b.tooltip = title
+	}
 	b.mu.Unlock()
 }
 
@@ -190,6 +206,18 @@ func (b *mockBackend) Tooltip() string {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.tooltip
+}
+
+func (b *mockBackend) TooltipTitle() string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.lastTooltipTitle
+}
+
+func (b *mockBackend) TooltipSubtitle() string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.lastTooltipSubtitle
 }
 
 func (b *mockBackend) SetOnTapped(fn func()) {
@@ -495,9 +523,9 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 		{
 			name:          "idle",
 			status:        caffeine.EngineStatus{State: caffeine.StateIdle},
-			wantTitle:     []string{"Caffeine · Idle"},
-			wantTooltip:   []string{"AgentKit Caffeine · Idle"},
-			forbidTooltip: []string{"\n", "Battery", "CPU", "Lid", "Enabled by", "running"},
+			wantTitle:     []string{"Caffeine · Inactive"},
+			wantTooltip:   []string{"AgentKit Caffeine · Inactive"},
+			forbidTooltip: []string{"\n", "Battery", "CPU", "Lid", "Enabled by", "running", "active thread"},
 		},
 		{
 			name: "active with 1 thread hides thread IDs",
@@ -508,9 +536,9 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					{SessionID: "subagent-42", AgentName: "agent-alpha", State: caffeine.StateActive, Task: "tests"},
 				},
 			},
-			wantTitle:     []string{"Caffeine · Active (1 thread)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Active (1 thread)"},
-			forbidTooltip: []string{"\n", "Enabled by", "subagent-42", "agent-alpha", "tests", "Battery", "CPU", "Lid"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\n1 active thread"},
+			forbidTooltip: []string{"Enabled by", "subagent-42", "agent-alpha", "tests", "Battery", "CPU", "Lid"},
 		},
 		{
 			name: "active with leases and healthy hardware omits telemetry and thread IDs",
@@ -530,9 +558,9 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					LidClosed:       false,
 				},
 			},
-			wantTitle:     []string{"Caffeine · Active (2 threads)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Active (2 threads)"},
-			forbidTooltip: []string{"\n", "Enabled by", "subagent-42", "subagent-43", "agent-alpha", "agent-beta", "tests", "lint", "Battery", "CPU", "Lid"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\n2 active threads"},
+			forbidTooltip: []string{"Enabled by", "subagent-42", "subagent-43", "agent-alpha", "agent-beta", "tests", "lint", "Battery", "CPU", "Lid"},
 		},
 		{
 			name: "active with 4 leases reports aggregate count only",
@@ -546,30 +574,30 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					{SessionID: "subagent-4", State: caffeine.StateActive},
 				},
 			},
-			wantTitle:     []string{"Caffeine · Active (4 threads)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Active (4 threads)"},
-			forbidTooltip: []string{"\n", "Enabled by", "subagent-1", "subagent-2", "subagent-3", "subagent-4", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\n4 active threads"},
+			forbidTooltip: []string{"Enabled by", "subagent-1", "subagent-2", "subagent-3", "subagent-4", "Battery", "CPU"},
 		},
 		{
 			name:          "cooldown",
 			status:        caffeine.EngineStatus{State: caffeine.StateCooldown, CooldownRemaining: 32},
-			wantTitle:     []string{"Caffeine · Cooldown (32s)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Cooldown (32s)"},
-			forbidTooltip: []string{"\n", "Enabled by", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nCooldown (32s)"},
+			forbidTooltip: []string{"Enabled by", "Battery", "CPU"},
 		},
 		{
 			name:          "cooldown zero remaining",
 			status:        caffeine.EngineStatus{State: caffeine.StateCooldown},
-			wantTitle:     []string{"Caffeine · Cooldown"},
-			wantTooltip:   []string{"AgentKit Caffeine · Cooldown"},
-			forbidTooltip: []string{"\n", "Enabled by", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nCooldown"},
+			forbidTooltip: []string{"Enabled by", "Battery", "CPU"},
 		},
 		{
 			name:          "override finite",
 			status:        caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: 2700},
-			wantTitle:     []string{"Caffeine · Manual Override (45m)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Manual Override (45m)"},
-			forbidTooltip: []string{"\n", "Enabled by", "running", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nManual override (45m)"},
+			forbidTooltip: []string{"Enabled by", "running", "Battery", "CPU", "thread"},
 		},
 		{
 			name: "override finite with active threads",
@@ -583,16 +611,16 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					{SessionID: "subagent-43", State: caffeine.StateActive},
 				},
 			},
-			wantTitle:     []string{"Caffeine · Manual Override (45m)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Manual Override (45m)\n2 threads running"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nManual override (45m · 2 threads)"},
 			forbidTooltip: []string{"Enabled by", "subagent-42", "subagent-43", "Battery", "CPU"},
 		},
 		{
 			name:          "override indefinite",
 			status:        caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: -1},
-			wantTitle:     []string{"Caffeine · Manual Override (Indefinite)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Manual Override (Indefinite)"},
-			forbidTooltip: []string{"\n", "Enabled by", "running", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nManual override (Indefinite)"},
+			forbidTooltip: []string{"Enabled by", "running", "Battery", "CPU", "thread"},
 		},
 		{
 			name: "override indefinite with 1 active thread",
@@ -603,8 +631,8 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 				ActiveLeases:      1,
 				Leases:            []caffeine.LeaseInfo{{SessionID: "subagent-42", State: caffeine.StateActive}},
 			},
-			wantTitle:     []string{"Caffeine · Manual Override (Indefinite)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Manual Override (Indefinite)\n1 thread running"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nManual override (Indefinite · 1 thread)"},
 			forbidTooltip: []string{"Enabled by", "subagent-42", "Battery", "CPU"},
 		},
 		{
@@ -614,9 +642,9 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 				ActiveLeases: 1,
 				Leases:       []caffeine.LeaseInfo{{SessionID: "sess-1", State: caffeine.StateWaitingApproval}},
 			},
-			wantTitle:     []string{"Caffeine · Awaiting Approval (1 thread)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Awaiting Approval (1 thread)"},
-			forbidTooltip: []string{"\n", "Enabled by", "sess-1", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nAwaiting approval (1 thread)"},
+			forbidTooltip: []string{"Enabled by", "sess-1", "Battery", "CPU"},
 		},
 		{
 			name: "waiting approval with multiple threads",
@@ -629,9 +657,9 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					{SessionID: "sess-3", State: caffeine.StateWaitingApproval},
 				},
 			},
-			wantTitle:     []string{"Caffeine · Awaiting Approval (3 threads)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Awaiting Approval (3 threads)"},
-			forbidTooltip: []string{"\n", "Enabled by", "sess-1", "sess-2", "sess-3", "Battery", "CPU"},
+			wantTitle:     []string{"Caffeine · Active"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active\nAwaiting approval (3 threads)"},
+			forbidTooltip: []string{"Enabled by", "sess-1", "sess-2", "sess-3", "Battery", "CPU"},
 		},
 		{
 			name: "offline suppresses source and breaker",
@@ -651,7 +679,7 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 			offline:       true,
 			wantTitle:     []string{"Caffeine · Offline"},
 			wantTooltip:   []string{"AgentKit Caffeine · Offline"},
-			forbidTooltip: []string{"\n", "subagent-42", "Enabled by", "Active:", "Battery", "CPU", "Caffeine disabled"},
+			forbidTooltip: []string{"\n", "subagent-42", "Enabled by", "Active", "Inactive", "Battery", "CPU", "Disabled"},
 		},
 		{
 			name: "battery circuit breaker tripped",
@@ -665,8 +693,8 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					Reason:         "Battery critical: 8.0% and discharging (<= 10.0% threshold)",
 				},
 			},
-			wantTitle:     []string{"Caffeine · Disabled (Safety)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Disabled", "Caffeine disabled: Low battery threshold reached"},
+			wantTitle:     []string{"Caffeine · Inactive"},
+			wantTooltip:   []string{"AgentKit Caffeine · Inactive\nDisabled: Low battery threshold reached"},
 			forbidTooltip: []string{"subagent-42", "Enabled by"},
 		},
 	}
@@ -680,6 +708,14 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 				}
 			}
 			tooltip := FormatTooltip(tc.status, tc.offline)
+			tipTitle, tipSubtitle := FormatTooltipParts(tc.status, tc.offline)
+			expectedJoined := tipTitle
+			if tipSubtitle != "" {
+				expectedJoined = tipTitle + "\n" + tipSubtitle
+			}
+			if tooltip != expectedJoined {
+				t.Errorf("FormatTooltip() = %q, FormatTooltipParts() joined = %q", tooltip, expectedJoined)
+			}
 			for _, sub := range tc.wantTooltip {
 				if !strings.Contains(tooltip, sub) {
 					t.Errorf("FormatTooltip() = %q, want substring %q", tooltip, sub)
@@ -721,40 +757,55 @@ func TestFormatBreakerWarningAndEnableSource(t *testing.T) {
 		t.Errorf("FormatEnableSource(idle) = %q, want empty", got)
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{
+		State:           caffeine.StateActive,
+		ActiveLeases:    2,
+		CircuitBreakers: caffeine.CircuitBreakerStatus{Tripped: true, ThermalTripped: true},
+	}); got != "" {
+		t.Errorf("FormatEnableSource(tripped) = %q, want empty", got)
+	}
+	if got := FormatEnableSource(caffeine.EngineStatus{
 		State:  caffeine.StateActive,
 		Leases: []caffeine.LeaseInfo{{SessionID: "sess-1", AgentName: "worker", Task: "tests"}},
-	}); got != "" {
-		t.Errorf("FormatEnableSource(active 1) = %q, want empty", got)
+	}); got != "1 active thread" {
+		t.Errorf("FormatEnableSource(active 1) = %q, want %q", got, "1 active thread")
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{
 		State:        caffeine.StateActive,
 		ActiveLeases: 3,
-	}); got != "" {
-		t.Errorf("FormatEnableSource(active 3) = %q, want empty", got)
+	}); got != "3 active threads" {
+		t.Errorf("FormatEnableSource(active 3) = %q, want %q", got, "3 active threads")
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{
 		State:        caffeine.StateWaitingApproval,
 		ActiveLeases: 2,
-	}); got != "" {
-		t.Errorf("FormatEnableSource(waiting 2) = %q, want empty", got)
+	}); got != "Awaiting approval (2 threads)" {
+		t.Errorf("FormatEnableSource(waiting 2) = %q, want %q", got, "Awaiting approval (2 threads)")
 	}
-	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateCooldown}); got != "" {
-		t.Errorf("FormatEnableSource(cooldown) = %q, want empty", got)
+	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateCooldown}); got != "Cooldown" {
+		t.Errorf("FormatEnableSource(cooldown) = %q, want %q", got, "Cooldown")
 	}
-	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateOverride}); got != "" {
-		t.Errorf("FormatEnableSource(override) = %q, want empty", got)
+	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateCooldown, CooldownRemaining: 32}); got != "Cooldown (32s)" {
+		t.Errorf("FormatEnableSource(cooldown 32s) = %q, want %q", got, "Cooldown (32s)")
+	}
+	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateOverride, OverrideRemaining: 2700}); got != "Manual override (45m)" {
+		t.Errorf("FormatEnableSource(override 45m) = %q, want %q", got, "Manual override (45m)")
+	}
+	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateOverride, OverrideRemaining: -1}); got != "Manual override (Indefinite)" {
+		t.Errorf("FormatEnableSource(override indefinite) = %q, want %q", got, "Manual override (Indefinite)")
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{
-		State:        caffeine.StateOverride,
-		ActiveLeases: 1,
-	}); got != "1 thread running" {
-		t.Errorf("FormatEnableSource(override + 1 active) = %q, want %q", got, "1 thread running")
+		State:             caffeine.StateOverride,
+		OverrideRemaining: 1800,
+		ActiveLeases:      1,
+	}); got != "Manual override (30m · 1 thread)" {
+		t.Errorf("FormatEnableSource(override + 1 active) = %q, want %q", got, "Manual override (30m · 1 thread)")
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{
-		State:        caffeine.StateOverride,
-		ActiveLeases: 2,
-	}); got != "2 threads running" {
-		t.Errorf("FormatEnableSource(override + 2 active) = %q, want %q", got, "2 threads running")
+		State:             caffeine.StateOverride,
+		OverrideRemaining: -1,
+		ActiveLeases:      2,
+	}); got != "Manual override (Indefinite · 2 threads)" {
+		t.Errorf("FormatEnableSource(override + 2 active) = %q, want %q", got, "Manual override (Indefinite · 2 threads)")
 	}
 }
 
@@ -855,8 +906,8 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	releaseItem := mb.ItemByIndex(4)
 	quitItem := mb.ItemByIndex(5)
 
-	if statusItem == nil || !statusItem.Disabled() || statusItem.Title() != "Caffeine · Idle" {
-		t.Fatalf("expected disabled status header item 'Caffeine · Idle', got %+v", statusItem)
+	if statusItem == nil || !statusItem.Disabled() || statusItem.Title() != "Caffeine · Inactive" {
+		t.Fatalf("expected disabled status header item 'Caffeine · Inactive', got %+v", statusItem)
 	}
 	if sourceItem == nil || !sourceItem.Disabled() || !sourceItem.IsHidden() {
 		t.Fatalf("expected hidden disabled source item initially, got %+v", sourceItem)
@@ -873,6 +924,9 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	if strings.Contains(mb.Tooltip(), "Battery") || strings.Contains(mb.Tooltip(), "CPU") {
 		t.Fatalf("tooltip must not contain routine hardware telemetry, got %q", mb.Tooltip())
 	}
+	if mb.TooltipTitle() != "AgentKit Caffeine · Inactive" || mb.TooltipSubtitle() != "" {
+		t.Fatalf("expected initial IDLE tooltip parts (%q, %q), got (%q, %q)", "AgentKit Caffeine · Inactive", "", mb.TooltipTitle(), mb.TooltipSubtitle())
+	}
 	if quitItem == nil || quitItem.Title() != "Quit" {
 		t.Fatalf("expected Quit item for owned daemon, got %+v", quitItem)
 	}
@@ -880,33 +934,40 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 		t.Fatal("expected Release Lock disabled in initial IDLE state")
 	}
 
-	// Engine state change -> ACTIVE with lease (thread IDs/tasks must never appear; single-line tooltip, sourceItem hidden)
+	// Engine state change -> ACTIVE with lease (thread IDs/tasks must never appear; two-line tooltip, sourceItem visible)
 	if _, err := srvRef.Engine().Notify("sess-1", "active", "agent-alpha", "work", 123); err != nil {
 		t.Fatalf("notify active: %v", err)
 	}
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Active (1 thread)" &&
+		return statusItem.Title() == "Caffeine · Active" &&
 			!releaseItem.Disabled() &&
-			sourceItem.IsHidden() &&
-			mb.Tooltip() == "AgentKit Caffeine · Active (1 thread)" &&
-			!strings.Contains(mb.Tooltip(), "\n") &&
+			!sourceItem.IsHidden() &&
+			sourceItem.Disabled() &&
+			sourceItem.Title() == "1 active thread" &&
+			mb.Tooltip() == "AgentKit Caffeine · Active\n1 active thread" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			mb.TooltipSubtitle() == "1 active thread" &&
 			breakerItem.IsHidden()
-	}, "tray update to ACTIVE with hidden source item and single-line tooltip")
+	}, "tray update to ACTIVE with visible source item and two-line tooltip")
 	assertNoForbiddenStrings(t, mb, "sess-1", "agent-alpha", "work")
 
-	// Trigger Force Awake -> 1 Hour (while sess-1 is active -> shows supplementary thread count)
+	// Trigger Force Awake -> 1 Hour (while sess-1 is active -> shows Manual override with thread count)
 	sub1h := forceAwake.FindChild("1 Hour")
 	if sub1h == nil {
 		t.Fatal("missing '1 Hour' submenu item")
 	}
 	sub1h.Click()
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.HasPrefix(statusItem.Title(), "Caffeine · Manual Override (") &&
-			strings.Contains(mb.Tooltip(), "AgentKit Caffeine · Manual Override (") &&
-			strings.Contains(mb.Tooltip(), "\n1 thread running") &&
+		return statusItem.Title() == "Caffeine · Active" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			strings.HasPrefix(mb.TooltipSubtitle(), "Manual override (") &&
+			strings.Contains(mb.TooltipSubtitle(), " · 1 thread)") &&
+			strings.HasPrefix(mb.Tooltip(), "AgentKit Caffeine · Active\nManual override (") &&
+			strings.Contains(mb.Tooltip(), " · 1 thread)") &&
 			!sourceItem.IsHidden() &&
 			sourceItem.Disabled() &&
-			sourceItem.Title() == "1 thread running"
+			strings.HasPrefix(sourceItem.Title(), "Manual override (") &&
+			strings.Contains(sourceItem.Title(), " · 1 thread)")
 	}, "override state with active thread after clicking 1 Hour")
 	assertNoForbiddenStrings(t, mb, "sess-1", "agent-alpha", "work")
 
@@ -918,7 +979,9 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	// Trigger Release Lock
 	releaseItem.Click()
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Idle" &&
+		return statusItem.Title() == "Caffeine · Inactive" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Inactive" &&
+			mb.TooltipSubtitle() == "" &&
 			releaseItem.Disabled() &&
 			sourceItem.IsHidden()
 	}, "IDLE state after clicking Release Lock")
@@ -1104,6 +1167,12 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 	releaseItem := mb.ItemByIndex(4)
 	quitItem := mb.ItemByIndex(5)
 
+	if statusItem == nil || statusItem.Title() != "Caffeine · Inactive" {
+		t.Fatalf("expected 'Caffeine · Inactive' status item initially, got %+v", statusItem)
+	}
+	if mb.TooltipTitle() != "AgentKit Caffeine · Inactive" || mb.TooltipSubtitle() != "" {
+		t.Fatalf("expected initial IDLE tooltip parts (%q, %q), got (%q, %q)", "AgentKit Caffeine · Inactive", "", mb.TooltipTitle(), mb.TooltipSubtitle())
+	}
 	if quitItem == nil || quitItem.Title() != "Quit Tray" {
 		t.Fatalf("expected 'Quit Tray' menu item when attached, got %+v", quitItem)
 	}
@@ -1134,16 +1203,18 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Active (6 threads)" &&
+		return statusItem.Title() == "Caffeine · Active" &&
 			!releaseItem.Disabled() &&
 			breakerItem.IsHidden() &&
-			sourceItem.IsHidden() &&
-			mb.Tooltip() == "AgentKit Caffeine · Active (6 threads)" &&
-			!strings.Contains(mb.Tooltip(), "\n")
-	}, "SSE ACTIVE update with aggregate thread count, hidden sourceItem, and single-line tooltip")
+			!sourceItem.IsHidden() &&
+			sourceItem.Title() == "6 active threads" &&
+			mb.Tooltip() == "AgentKit Caffeine · Active\n6 active threads" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			mb.TooltipSubtitle() == "6 active threads"
+	}, "SSE ACTIVE update with aggregate thread count, visible sourceItem, and two-line tooltip")
 	assertNoForbiddenStrings(t, mb, "subagent-1", "subagent-2", "subagent-3", "subagent-4", "subagent-5", "subagent-6", "worker-1", "worker-2", "lint", "tests", "review", "Battery", "CPU")
 
-	// Push WAITING_APPROVAL state -> hides sourceItem, keeps single-line tooltip
+	// Push WAITING_APPROVAL state -> shows sourceItem and two-line tooltip
 	broadcast(caffeine.EngineStatus{
 		State:        caffeine.StateWaitingApproval,
 		Inhibited:    true,
@@ -1154,14 +1225,16 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Awaiting Approval (2 threads)" &&
-			sourceItem.IsHidden() &&
-			mb.Tooltip() == "AgentKit Caffeine · Awaiting Approval (2 threads)" &&
-			!strings.Contains(mb.Tooltip(), "\n")
-	}, "SSE WAITING_APPROVAL update hides sourceItem and uses single-line tooltip")
+		return statusItem.Title() == "Caffeine · Active" &&
+			!sourceItem.IsHidden() &&
+			sourceItem.Title() == "Awaiting approval (2 threads)" &&
+			mb.Tooltip() == "AgentKit Caffeine · Active\nAwaiting approval (2 threads)" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			mb.TooltipSubtitle() == "Awaiting approval (2 threads)"
+	}, "SSE WAITING_APPROVAL update shows sourceItem and uses two-line tooltip")
 	assertNoForbiddenStrings(t, mb, "sess-a", "sess-b")
 
-	// Verify all 4 Force Awake presets trigger expected durations (0 active threads -> hides sourceItem, single-line tooltip)
+	// Verify all 4 Force Awake presets trigger expected durations (0 active threads -> shows sourceItem with Manual override)
 	presets := []struct {
 		label    string
 		duration string
@@ -1182,14 +1255,17 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			return len(overrideCalls) == wantCount && overrideCalls[wantCount-1] == preset.duration &&
-				strings.HasPrefix(statusItem.Title(), "Caffeine · Manual Override (") &&
-				sourceItem.IsHidden() &&
-				!strings.Contains(mb.Tooltip(), "\n") &&
+				statusItem.Title() == "Caffeine · Active" &&
+				!sourceItem.IsHidden() &&
+				strings.HasPrefix(sourceItem.Title(), "Manual override (") &&
+				mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+				strings.HasPrefix(mb.TooltipSubtitle(), "Manual override (") &&
+				strings.HasPrefix(mb.Tooltip(), "AgentKit Caffeine · Active\nManual override (") &&
 				breakerItem.IsHidden()
 		}, fmt.Sprintf("POST /override %s dispatched", preset.duration))
 	}
 
-	// Push OVERRIDE with active threads -> shows supplementary thread count in sourceItem and tooltip
+	// Push OVERRIDE with active threads -> shows Manual override with thread count in sourceItem and tooltip
 	broadcast(caffeine.EngineStatus{
 		State:             caffeine.StateOverride,
 		Inhibited:         true,
@@ -1202,11 +1278,13 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Manual Override (30m)" &&
+		return statusItem.Title() == "Caffeine · Active" &&
 			!sourceItem.IsHidden() &&
-			sourceItem.Title() == "2 threads running" &&
-			mb.Tooltip() == "AgentKit Caffeine · Manual Override (30m)\n2 threads running"
-	}, "SSE OVERRIDE with active threads shows supplementary running count")
+			sourceItem.Title() == "Manual override (30m · 2 threads)" &&
+			mb.Tooltip() == "AgentKit Caffeine · Active\nManual override (30m · 2 threads)" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			mb.TooltipSubtitle() == "Manual override (30m · 2 threads)"
+	}, "SSE OVERRIDE with active threads shows Manual override and thread count")
 	assertNoForbiddenStrings(t, mb, "sess-ov-1", "sess-ov-2")
 
 	// Click Release Lock -> POST /cancel
@@ -1214,22 +1292,28 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 	waitUntil(t, 2*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return cancelCalls == 1 && statusItem.Title() == "Caffeine · Idle" && sourceItem.IsHidden()
+		return cancelCalls == 1 &&
+			statusItem.Title() == "Caffeine · Inactive" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Inactive" &&
+			mb.TooltipSubtitle() == "" &&
+			sourceItem.IsHidden()
 	}, "POST /cancel dispatched and status returned to IDLE")
 
-	// Push COOLDOWN state -> hides sourceItem, keeps single-line tooltip, enables Release Lock
+	// Push COOLDOWN state -> shows sourceItem, two-line tooltip, enables Release Lock
 	broadcast(caffeine.EngineStatus{
 		State:             caffeine.StateCooldown,
 		Inhibited:         true,
 		CooldownRemaining: 42,
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Cooldown (42s)" &&
-			sourceItem.IsHidden() &&
+		return statusItem.Title() == "Caffeine · Active" &&
+			!sourceItem.IsHidden() &&
+			sourceItem.Title() == "Cooldown (42s)" &&
 			!releaseItem.Disabled() &&
-			mb.Tooltip() == "AgentKit Caffeine · Cooldown (42s)" &&
-			!strings.Contains(mb.Tooltip(), "\n")
-	}, "SSE COOLDOWN update hides sourceItem and uses single-line tooltip")
+			mb.Tooltip() == "AgentKit Caffeine · Active\nCooldown (42s)" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Active" &&
+			mb.TooltipSubtitle() == "Cooldown (42s)"
+	}, "SSE COOLDOWN update shows sourceItem and uses two-line tooltip")
 
 	// Push tripped circuit breaker state -> shows breakerItem, hides sourceItem, and disables Release Lock even if Inhibited
 	broadcast(caffeine.EngineStatus{
@@ -1245,11 +1329,13 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return statusItem.Title() == "Caffeine · Disabled (Safety)" &&
+		return statusItem.Title() == "Caffeine · Inactive" &&
 			sourceItem.IsHidden() &&
 			!breakerItem.IsHidden() &&
-			breakerItem.Title() == "Warning: Caffeine disabled — Low battery threshold reached" &&
-			mb.Tooltip() == "AgentKit Caffeine · Disabled\nCaffeine disabled: Low battery threshold reached" &&
+			breakerItem.Title() == "Disabled: Low battery threshold reached" &&
+			mb.Tooltip() == "AgentKit Caffeine · Inactive\nDisabled: Low battery threshold reached" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Inactive" &&
+			mb.TooltipSubtitle() == "Disabled: Low battery threshold reached" &&
 			releaseItem.Disabled()
 	}, "breaker tripped state shows warning, hides sourceItem, and disables Release Lock")
 	assertNoForbiddenStrings(t, mb, "sess-x")
@@ -1265,7 +1351,9 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 
 	waitUntil(t, 2*time.Second, func() bool {
 		return statusItem.Title() == "Caffeine · Offline" &&
-			strings.Contains(mb.Tooltip(), "AgentKit Caffeine · Offline") &&
+			mb.Tooltip() == "AgentKit Caffeine · Offline" &&
+			mb.TooltipTitle() == "AgentKit Caffeine · Offline" &&
+			mb.TooltipSubtitle() == "" &&
 			sourceItem.IsHidden() &&
 			breakerItem.IsHidden() &&
 			releaseItem.Disabled()

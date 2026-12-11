@@ -184,7 +184,8 @@ func (c *Controller) Run(ctx context.Context) error {
 		c.mu.RUnlock()
 
 		c.cfg.Backend.SetIcon(IconForStatus(initStatus, initOffline))
-		c.cfg.Backend.SetTooltip(FormatTooltip(initStatus, initOffline))
+		tipTitle, tipSubtitle := FormatTooltipParts(initStatus, initOffline)
+		c.cfg.Backend.SetRichTooltip(tipTitle, tipSubtitle)
 
 		statusItem := c.cfg.Backend.AddMenuItem(FormatStatusMenuTitle(initStatus, initOffline), "Current caffeine engine status")
 		statusItem.Disable()
@@ -224,7 +225,8 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.mu.Unlock()
 
 			c.cfg.Backend.SetIcon(IconForStatus(st, offline))
-			c.cfg.Backend.SetTooltip(FormatTooltip(st, offline))
+			tipTitle, tipSubtitle := FormatTooltipParts(st, offline)
+			c.cfg.Backend.SetRichTooltip(tipTitle, tipSubtitle)
 			statusItem.SetTitle(FormatStatusMenuTitle(st, offline))
 
 			if !offline && !st.CircuitBreakers.Tripped {
@@ -239,7 +241,7 @@ func (c *Controller) Run(ctx context.Context) error {
 			}
 
 			if !offline && st.CircuitBreakers.Tripped {
-				breakerItem.SetTitle("Warning: Caffeine disabled — " + FormatBreakerWarning(st.CircuitBreakers))
+				breakerItem.SetTitle("Disabled: " + FormatBreakerWarning(st.CircuitBreakers))
 				breakerItem.Show()
 			} else {
 				breakerItem.Hide()
@@ -575,15 +577,43 @@ func formatThreadCount(n int) string {
 	return fmt.Sprintf("%d threads", n)
 }
 
-// FormatEnableSource returns strictly supplementary context (such as active threads during a manual override) without repeating the primary status line or exposing thread/session IDs.
+func isActiveState(st caffeine.EngineStatus) bool {
+	return !st.CircuitBreakers.Tripped &&
+		(st.State == caffeine.StateActive ||
+			st.State == caffeine.StateCooldown ||
+			st.State == caffeine.StateOverride ||
+			st.State == caffeine.StateWaitingApproval)
+}
+
+// FormatEnableSource returns the sub-line active type description without repeating Active/Inactive or exposing thread/session IDs.
 func FormatEnableSource(st caffeine.EngineStatus) string {
-	switch st.State {
-	case caffeine.StateOverride:
-		if n := activeThreadCount(st); n > 0 {
-			return fmt.Sprintf("%s running", formatThreadCount(n))
-		}
+	if st.CircuitBreakers.Tripped {
 		return ""
-	case caffeine.StateIdle, caffeine.StateActive, caffeine.StateCooldown, caffeine.StateWaitingApproval:
+	}
+	switch st.State {
+	case caffeine.StateActive:
+		n := activeThreadCount(st)
+		if n <= 1 {
+			return "1 active thread"
+		}
+		return fmt.Sprintf("%d active threads", n)
+	case caffeine.StateCooldown:
+		if st.CooldownRemaining > 0 {
+			return fmt.Sprintf("Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
+		}
+		return "Cooldown"
+	case caffeine.StateOverride:
+		durPart := "Indefinite"
+		if st.OverrideRemaining >= 0 {
+			durPart = formatRemainingSeconds(st.OverrideRemaining)
+		}
+		if n := activeThreadCount(st); n > 0 {
+			return fmt.Sprintf("Manual override (%s · %s)", durPart, formatThreadCount(n))
+		}
+		return fmt.Sprintf("Manual override (%s)", durPart)
+	case caffeine.StateWaitingApproval:
+		return fmt.Sprintf("Awaiting approval (%s)", formatThreadCount(activeThreadCount(st)))
+	case caffeine.StateIdle:
 		return ""
 	default:
 		return ""
@@ -617,70 +647,33 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 	if offline {
 		return "Caffeine · Offline"
 	}
-	if st.CircuitBreakers.Tripped {
-		return "Caffeine · Disabled (Safety)"
+	if isActiveState(st) {
+		return "Caffeine · Active"
 	}
+	return "Caffeine · Inactive"
+}
 
-	switch st.State {
-	case caffeine.StateActive:
-		return fmt.Sprintf("Caffeine · Active (%s)", formatThreadCount(activeThreadCount(st)))
-	case caffeine.StateCooldown:
-		if st.CooldownRemaining > 0 {
-			return fmt.Sprintf("Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
-		}
-		return "Caffeine · Cooldown"
-	case caffeine.StateOverride:
-		if st.OverrideRemaining < 0 {
-			return "Caffeine · Manual Override (Indefinite)"
-		}
-		if st.OverrideRemaining > 0 {
-			return fmt.Sprintf("Caffeine · Manual Override (%s)", formatRemainingSeconds(st.OverrideRemaining))
-		}
-		return "Caffeine · Manual Override"
-	case caffeine.StateWaitingApproval:
-		return fmt.Sprintf("Caffeine · Awaiting Approval (%s)", formatThreadCount(activeThreadCount(st)))
-	case caffeine.StateIdle, "":
-		return "Caffeine · Idle"
-	default:
-		return fmt.Sprintf("Caffeine · %s", st.State)
+// FormatTooltipParts returns the tooltip heading and optional subheading for the tray icon.
+func FormatTooltipParts(st caffeine.EngineStatus, offline bool) (title string, subtitle string) {
+	if offline {
+		return "AgentKit Caffeine · Offline", ""
 	}
+	if st.CircuitBreakers.Tripped {
+		return "AgentKit Caffeine · Inactive", "Disabled: " + FormatBreakerWarning(st.CircuitBreakers)
+	}
+	if isActiveState(st) {
+		return "AgentKit Caffeine · Active", FormatEnableSource(st)
+	}
+	return "AgentKit Caffeine · Inactive", ""
 }
 
 // FormatTooltip formats the hover tooltip for the tray icon.
 func FormatTooltip(st caffeine.EngineStatus, offline bool) string {
-	if offline {
-		return "AgentKit Caffeine · Offline"
+	title, subtitle := FormatTooltipParts(st, offline)
+	if subtitle != "" {
+		return title + "\n" + subtitle
 	}
-	if st.CircuitBreakers.Tripped {
-		return "AgentKit Caffeine · Disabled\nCaffeine disabled: " + FormatBreakerWarning(st.CircuitBreakers)
-	}
-
-	switch st.State {
-	case caffeine.StateActive:
-		return fmt.Sprintf("AgentKit Caffeine · Active (%s)", formatThreadCount(activeThreadCount(st)))
-	case caffeine.StateCooldown:
-		if st.CooldownRemaining > 0 {
-			return fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
-		}
-		return "AgentKit Caffeine · Cooldown"
-	case caffeine.StateOverride:
-		top := "AgentKit Caffeine · Manual Override"
-		if st.OverrideRemaining < 0 {
-			top = "AgentKit Caffeine · Manual Override (Indefinite)"
-		} else if st.OverrideRemaining > 0 {
-			top = fmt.Sprintf("AgentKit Caffeine · Manual Override (%s)", formatRemainingSeconds(st.OverrideRemaining))
-		}
-		if extra := FormatEnableSource(st); extra != "" {
-			return top + "\n" + extra
-		}
-		return top
-	case caffeine.StateWaitingApproval:
-		return fmt.Sprintf("AgentKit Caffeine · Awaiting Approval (%s)", formatThreadCount(activeThreadCount(st)))
-	case caffeine.StateIdle, "":
-		return "AgentKit Caffeine · Idle"
-	default:
-		return fmt.Sprintf("AgentKit Caffeine · %s", st.State)
-	}
+	return title
 }
 
 func formatRemainingSeconds(sec float64) string {

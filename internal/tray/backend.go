@@ -27,6 +27,7 @@ type Backend interface {
 	SetIcon(iconBytes []byte)
 	SetTitle(title string)
 	SetTooltip(tooltip string)
+	SetRichTooltip(title, subtitle string)
 	SetOnTapped(fn func())
 	AddMenuItem(title, tooltip string) MenuItemHandle
 	AddSeparator()
@@ -65,7 +66,9 @@ func (m *systrayMenuItem) Hide() {
 }
 
 // SystrayBackend implements Backend using fyne.io/systray.
-type SystrayBackend struct{}
+type SystrayBackend struct {
+	richTooltipState
+}
 
 // NewSystrayBackend returns a new SystrayBackend instance.
 func NewSystrayBackend() *SystrayBackend {
