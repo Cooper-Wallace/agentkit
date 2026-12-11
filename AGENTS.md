@@ -17,7 +17,7 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 ├── cmd/
 │   └── agentkit/             # Primary Go 1.23+ CLI tool (audit, apply, diff, snapshot, template, profile, quota, hook, caffeine, wake, sleep, vault, dag)
 │
-├── internal/                 # Core internal Go packages (apply, audit, caffeine, dag, diff, hook, quota, server, template, vault)
+├── internal/                 # Core internal Go packages (apply, audit, caffeine, dag, diff, hook, quota, server, template, tray, vault)
 │
 ├── config/
 │   ├── permissions.json      # Declarative catalog of pre-approved commands by category
@@ -47,29 +47,28 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 │   ├── tools/                # Reusable project utility scripts
 │   └── templates/            # Project scaffolding templates (AGENTS.md, project-GEMINI.md, hooks.json)
 │
-├── docs/                     # Documentation suite
-│   ├── permissions-matrix.md # Security classification and rationale for permissions
-│   ├── gemini-md-guide.md    # Guide on agent cascading rules
-│   ├── mcp-guide.md          # MCP standardization & decoupled secrets guide
-│   ├── plugins-and-hooks-guide.md # Guide on lifecycle hooks and plugin architectures
-│   ├── replication-guide.md  # Multi-machine setup checklist
-│   ├── settings-reference.md # Complete anatomy of CLI settings
-│   └── decisions/            # Architecture Decision Records (ADRs)
-│       ├── 0001-permission-merging-strategy.md
-│       ├── 0002-dual-naming-convention.md
-│       ├── 0003-global-vs-workspace-rules.md
-│       ├── 0004-plugin-and-hook-templating.md
-│       ├── 0005-declarative-mcp-management-and-env-advisories.md
-│       ├── 0006-token-compression-and-cross-repo-memory.md
-│       ├── 0007-agentkit-harness-agnostic-standardisation.md
-│       ├── 0008-harness-project-bifurcation-and-aptitude-consolidation.md
-│       ├── 0009-quota-aware-model-routing.md
-│       ├── 0010-obsidian-perpetual-knowledge-vault.md
-│       ├── 0011-git-tree-management-and-worktree-isolation.md
-│       ├── 0012-wake-lock-and-visual-state.md
-│       └── 0013-dock-based-caffeine-hud-and-visual-design.md
-│
-└── ui/                       # Caffeine HUD Dock Electron/Vite frontend and tests (`npm test`)
+└── docs/                     # Documentation suite
+    ├── permissions-matrix.md # Security classification and rationale for permissions
+    ├── gemini-md-guide.md    # Guide on agent cascading rules
+    ├── mcp-guide.md          # MCP standardization & decoupled secrets guide
+    ├── plugins-and-hooks-guide.md # Guide on lifecycle hooks and plugin architectures
+    ├── replication-guide.md  # Multi-machine setup checklist
+    ├── settings-reference.md # Complete anatomy of CLI settings
+    └── decisions/            # Architecture Decision Records (ADRs)
+        ├── 0001-permission-merging-strategy.md
+        ├── 0002-dual-naming-convention.md
+        ├── 0003-global-vs-workspace-rules.md
+        ├── 0004-plugin-and-hook-templating.md
+        ├── 0005-declarative-mcp-management-and-env-advisories.md
+        ├── 0006-token-compression-and-cross-repo-memory.md
+        ├── 0007-agentkit-harness-agnostic-standardisation.md
+        ├── 0008-harness-project-bifurcation-and-aptitude-consolidation.md
+        ├── 0009-quota-aware-model-routing.md
+        ├── 0010-obsidian-perpetual-knowledge-vault.md
+        ├── 0011-git-tree-management-and-worktree-isolation.md
+        ├── 0012-wake-lock-and-visual-state.md
+        ├── 0013-dock-based-caffeine-hud-and-visual-design.md
+        └── 0014-system-tray-caffeine-architecture.md
 ```
 
 ---
@@ -102,7 +101,7 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 4. **Strict Test Coverage & Guarded Failure Standards**:
    - Any modifications to the permission catalog, parser, merger, profiles, quota logic, hook handlers, or audit engine must be accompanied by updated Go unit tests (`cmd/agentkit/*_test.go`, `internal/**/*_test.go`).
    - **Guarded Failure & Safe Degrade Coverage**: Every feature or bugfix test suite must include at least one guarded failure, validation rejection, or safe degrade-mode test alongside happy-path tests.
-   - Run Go tests with `go test -v -race ./...` (and UI tests in `ui/` with `npm test`).
+   - Run Go tests with `go test -v -race ./...`.
 
 5. **Conventional Commits**:
    - Adhere strictly to Conventional Commits 1.0.0.

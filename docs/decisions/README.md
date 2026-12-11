@@ -20,4 +20,5 @@ This directory documents the architectural decision records for `agentkit`, capt
 | [ADR 0010](0010-obsidian-perpetual-knowledge-vault.md) | Obsidian AgentVault for Long-Term Agent Memory and Offline Collaboration | Accepted | 2026-10-26 | AgentVault Storage, JSON Canvas & Offline Memory |
 | [ADR 0011](0011-git-tree-management-and-worktree-isolation.md) | Git Tree Management: Single-Branch Changes, Atomic Subagent Commits, and Worktree Isolation | Accepted | 2026-10-26 | Git Invariants, Worktree Concurrency & Branching |
 | [ADR 0012](0012-wake-lock-and-visual-state.md) | Cross-Platform Agent Wake Lock and Visual State | Accepted | 2026-10-26 | Sleep Prevention Engine, D-Bus Inhibit & Tray |
-| [ADR 0013](0013-dock-based-caffeine-hud-and-visual-design.md) | Dock-Based Caffeine HUD and Visual Design | Accepted | 2026-11-06 | Floating HUD Pill, Multi-Agent Arbiter & Circuit Breakers |
+| [ADR 0013](0013-dock-based-caffeine-hud-and-visual-design.md) | Dock-Based Caffeine HUD and Visual Design | Partially Superseded (ADR 0014) | 2026-11-06 | Floating HUD Pill, Multi-Agent Arbiter & Circuit Breakers |
+| [ADR 0014](0014-system-tray-caffeine-architecture.md) | Rich Pure-Go Native System Tray Caffeine Architecture | Accepted | 2026-12-10 | Pure-Go SNI + DBusMenu Tray, Coffee-Cup Icons & Dual-Mode Topology |
