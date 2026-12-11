@@ -575,26 +575,15 @@ func formatThreadCount(n int) string {
 	return fmt.Sprintf("%d threads", n)
 }
 
-// FormatEnableSource returns a concise explanation of why caffeine is enabled without exposing thread or session IDs.
+// FormatEnableSource returns strictly supplementary context (such as active threads during a manual override) without repeating the primary status line or exposing thread/session IDs.
 func FormatEnableSource(st caffeine.EngineStatus) string {
-	n := activeThreadCount(st)
 	switch st.State {
 	case caffeine.StateOverride:
-		if n > 0 {
-			return "Enabled by manual override (" + formatThreadCount(n) + " active)"
+		if n := activeThreadCount(st); n > 0 {
+			return fmt.Sprintf("%s running", formatThreadCount(n))
 		}
-		return "Enabled by manual override"
-	case caffeine.StateActive:
-		if n <= 1 {
-			return "Enabled by active thread"
-		}
-		return fmt.Sprintf("Enabled by %d active threads", n)
-	case caffeine.StateWaitingApproval:
-		if n <= 1 {
-			return "Enabled by active thread (awaiting approval)"
-		}
-		return fmt.Sprintf("Enabled by %d active threads (awaiting approval)", n)
-	case caffeine.StateCooldown:
+		return ""
+	case caffeine.StateIdle, caffeine.StateActive, caffeine.StateCooldown, caffeine.StateWaitingApproval:
 		return ""
 	default:
 		return ""
@@ -649,7 +638,7 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 		}
 		return "Caffeine · Manual Override"
 	case caffeine.StateWaitingApproval:
-		return "Caffeine · Awaiting Approval"
+		return fmt.Sprintf("Caffeine · Awaiting Approval (%s)", formatThreadCount(activeThreadCount(st)))
 	case caffeine.StateIdle, "":
 		return "Caffeine · Idle"
 	default:
@@ -657,7 +646,7 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 	}
 }
 
-// FormatTooltip formats the multi-line hover tooltip for the tray icon.
+// FormatTooltip formats the hover tooltip for the tray icon.
 func FormatTooltip(st caffeine.EngineStatus, offline bool) string {
 	if offline {
 		return "AgentKit Caffeine · Offline"
@@ -668,22 +657,25 @@ func FormatTooltip(st caffeine.EngineStatus, offline bool) string {
 
 	switch st.State {
 	case caffeine.StateActive:
-		return fmt.Sprintf("AgentKit Caffeine · Active (%s)\n%s", formatThreadCount(activeThreadCount(st)), FormatEnableSource(st))
+		return fmt.Sprintf("AgentKit Caffeine · Active (%s)", formatThreadCount(activeThreadCount(st)))
 	case caffeine.StateCooldown:
 		if st.CooldownRemaining > 0 {
 			return fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
 		}
 		return "AgentKit Caffeine · Cooldown"
 	case caffeine.StateOverride:
+		top := "AgentKit Caffeine · Manual Override"
 		if st.OverrideRemaining < 0 {
-			return "AgentKit Caffeine · Manual Override (Indefinite)\n" + FormatEnableSource(st)
+			top = "AgentKit Caffeine · Manual Override (Indefinite)"
+		} else if st.OverrideRemaining > 0 {
+			top = fmt.Sprintf("AgentKit Caffeine · Manual Override (%s)", formatRemainingSeconds(st.OverrideRemaining))
 		}
-		if st.OverrideRemaining > 0 {
-			return fmt.Sprintf("AgentKit Caffeine · Manual Override (%s)\n%s", formatRemainingSeconds(st.OverrideRemaining), FormatEnableSource(st))
+		if extra := FormatEnableSource(st); extra != "" {
+			return top + "\n" + extra
 		}
-		return "AgentKit Caffeine · Manual Override\n" + FormatEnableSource(st)
+		return top
 	case caffeine.StateWaitingApproval:
-		return "AgentKit Caffeine · Awaiting Approval\n" + FormatEnableSource(st)
+		return fmt.Sprintf("AgentKit Caffeine · Awaiting Approval (%s)", formatThreadCount(activeThreadCount(st)))
 	case caffeine.StateIdle, "":
 		return "AgentKit Caffeine · Idle"
 	default:
