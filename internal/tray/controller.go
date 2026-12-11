@@ -595,7 +595,7 @@ func FormatEnableSource(st caffeine.EngineStatus) string {
 		}
 		return fmt.Sprintf("Enabled by %d active threads (awaiting approval)", n)
 	case caffeine.StateCooldown:
-		return "Enabled by post-activity cooldown"
+		return ""
 	default:
 		return ""
 	}
@@ -671,9 +671,9 @@ func FormatTooltip(st caffeine.EngineStatus, offline bool) string {
 		return fmt.Sprintf("AgentKit Caffeine · Active (%s)\n%s", formatThreadCount(activeThreadCount(st)), FormatEnableSource(st))
 	case caffeine.StateCooldown:
 		if st.CooldownRemaining > 0 {
-			return fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)\n%s", formatRemainingSeconds(st.CooldownRemaining), FormatEnableSource(st))
+			return fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
 		}
-		return "AgentKit Caffeine · Cooldown\n" + FormatEnableSource(st)
+		return "AgentKit Caffeine · Cooldown"
 	case caffeine.StateOverride:
 		if st.OverrideRemaining < 0 {
 			return "AgentKit Caffeine · Manual Override (Indefinite)\n" + FormatEnableSource(st)

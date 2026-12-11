@@ -367,61 +367,100 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 		}
 	}
 
-	hasSteamPixels := func(label string, pngBytes []byte) bool {
+	hasSteamPixels := func(label string, pngBytes []byte) (bool, []color.RGBA) {
 		t.Helper()
 		decoded, err := png.Decode(bytes.NewReader(pngBytes))
 		if err != nil {
 			t.Fatalf("%s decode: %v", label, err)
 		}
-		for y := 7; y <= 20; y++ {
+		var opaqueColors []color.RGBA
+		for y := 10; y <= 21; y++ {
 			for x := 14; x <= 40; x++ {
 				c := color.RGBAModel.Convert(decoded.At(x, y)).(color.RGBA)
 				if c.A > 0 {
-					return true
+					if c.A == 0xff {
+						opaqueColors = append(opaqueColors, c)
+					}
 				}
 			}
 		}
-		return false
+		// Check whether any pixel in the steam region has non-zero alpha.
+		for y := 10; y <= 21; y++ {
+			for x := 14; x <= 40; x++ {
+				if color.RGBAModel.Convert(decoded.At(x, y)).(color.RGBA).A > 0 {
+					return true, opaqueColors
+				}
+			}
+		}
+		return false, opaqueColors
 	}
+
+	assertSteamColored := func(label string, pngBytes []byte, want color.RGBA) {
+		t.Helper()
+		has, opaqueColors := hasSteamPixels(label, pngBytes)
+		if !has {
+			t.Fatalf("expected steam pixels on %s icon", label)
+		}
+		if len(opaqueColors) == 0 {
+			t.Fatalf("expected opaque centerline steam pixels on %s icon", label)
+		}
+		for _, c := range opaqueColors {
+			if c != want {
+				t.Fatalf("%s steam pixel = %+v, want %+v", label, c, want)
+			}
+		}
+	}
+
+	consistentCream := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff}
+	mutedTaupe := color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff}
+	unlitSymbol := color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff}
+	recessDark := color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff}
+	overrideDot := color.RGBA{R: 0xd9, G: 0x90, B: 0x44, A: 0xff}
+	transparent := color.RGBA{R: 0, G: 0, B: 0, A: 0}
 
 	activeBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateActive}, false)
-	assertPixelRGBA("active transparent corner", activeBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("active cup", activeBytes, 18, 37, color.RGBA{R: 0xc9, G: 0x8a, B: 0x4c, A: 0xff})
-	if !hasSteamPixels("active", activeBytes) {
-		t.Fatal("expected steam pixels on active icon")
-	}
+	assertPixelRGBA("active transparent corner", activeBytes, 0, 0, transparent)
+	assertPixelRGBA("active mug body", activeBytes, 14, 36, consistentCream)
+	assertPixelRGBA("active recess", activeBytes, 27, 45, recessDark)
+	assertPixelRGBA("active power stem", activeBytes, 27, 34, StateColor(caffeine.StateActive, false))
+	assertPixelRGBA("active no override dot", activeBytes, 51, 51, transparent)
+	assertSteamColored("active", activeBytes, StateColor(caffeine.StateActive, false))
 
 	cooldownBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateCooldown}, false)
-	assertPixelRGBA("cooldown transparent corner", cooldownBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("cooldown cup", cooldownBytes, 18, 37, color.RGBA{R: 0xad, G: 0x6a, B: 0x3b, A: 0xff})
-	if !hasSteamPixels("cooldown", cooldownBytes) {
-		t.Fatal("expected steam pixels on cooldown icon")
-	}
+	assertPixelRGBA("cooldown transparent corner", cooldownBytes, 0, 0, transparent)
+	assertPixelRGBA("cooldown mug body", cooldownBytes, 14, 36, consistentCream)
+	assertPixelRGBA("cooldown power stem", cooldownBytes, 27, 34, StateColor(caffeine.StateCooldown, false))
+	assertPixelRGBA("cooldown no override dot", cooldownBytes, 51, 51, transparent)
+	assertSteamColored("cooldown", cooldownBytes, StateColor(caffeine.StateCooldown, false))
 
 	overrideBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateOverride}, false)
-	assertPixelRGBA("override transparent corner", overrideBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("override cup", overrideBytes, 18, 37, color.RGBA{R: 0xb5, G: 0x76, B: 0x42, A: 0xff})
-	assertPixelRGBA("override center dot", overrideBytes, 27, 37, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
-	if !hasSteamPixels("override", overrideBytes) {
-		t.Fatal("expected steam pixels on override icon")
-	}
+	assertPixelRGBA("override transparent corner", overrideBytes, 0, 0, transparent)
+	assertPixelRGBA("override mug body", overrideBytes, 14, 36, consistentCream)
+	assertPixelRGBA("override power stem", overrideBytes, 27, 34, StateColor(caffeine.StateOverride, false))
+	assertPixelRGBA("override bottom-right dot", overrideBytes, 51, 51, overrideDot)
+	assertPixelRGBA("override bottom-right dot cutout border", overrideBytes, 51, 43, recessDark)
+	assertSteamColored("override", overrideBytes, StateColor(caffeine.StateOverride, false))
 
 	waitingBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateWaitingApproval}, false)
-	assertPixelRGBA("waiting cup", waitingBytes, 18, 37, color.RGBA{R: 0xbd, G: 0x62, B: 0x38, A: 0xff})
-	if !hasSteamPixels("waiting", waitingBytes) {
-		t.Fatal("expected steam pixels on waiting approval icon")
-	}
+	assertPixelRGBA("waiting mug body", waitingBytes, 14, 36, consistentCream)
+	assertPixelRGBA("waiting power stem", waitingBytes, 27, 34, StateColor(caffeine.StateWaitingApproval, false))
+	assertPixelRGBA("waiting no override dot", waitingBytes, 51, 51, transparent)
+	assertSteamColored("waiting", waitingBytes, StateColor(caffeine.StateWaitingApproval, false))
 
 	idleBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateIdle}, false)
-	assertPixelRGBA("idle transparent corner", idleBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("idle cup", idleBytes, 18, 37, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
-	if hasSteamPixels("idle", idleBytes) {
+	assertPixelRGBA("idle transparent corner", idleBytes, 0, 0, transparent)
+	assertPixelRGBA("idle mug body", idleBytes, 14, 36, consistentCream)
+	assertPixelRGBA("idle unlit power stem", idleBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("idle no override dot", idleBytes, 51, 51, transparent)
+	if has, _ := hasSteamPixels("idle", idleBytes); has {
 		t.Fatal("expected no steam pixels on idle icon")
 	}
 
-	assertPixelRGBA("offline transparent corner", offlineBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("offline cup", offlineBytes, 18, 37, color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff})
-	if hasSteamPixels("offline", offlineBytes) {
+	assertPixelRGBA("offline transparent corner", offlineBytes, 0, 0, transparent)
+	assertPixelRGBA("offline mug body", offlineBytes, 14, 36, mutedTaupe)
+	assertPixelRGBA("offline unlit power stem", offlineBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("offline no override dot", offlineBytes, 51, 51, transparent)
+	if has, _ := hasSteamPixels("offline", offlineBytes); has {
 		t.Fatal("expected no steam pixels on offline icon")
 	}
 
@@ -429,13 +468,15 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 		State:           caffeine.StateActive,
 		CircuitBreakers: caffeine.CircuitBreakerStatus{Tripped: true, ThermalTripped: true, Reason: "thermal limit"},
 	}, false)
-	assertPixelRGBA("warning transparent corner", warnActiveBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
-	assertPixelRGBA("warning muted cup", warnActiveBytes, 18, 37, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
-	if hasSteamPixels("warning", warnActiveBytes) {
+	assertPixelRGBA("warning transparent corner", warnActiveBytes, 0, 0, transparent)
+	assertPixelRGBA("warning consistent mug body", warnActiveBytes, 14, 36, consistentCream)
+	assertPixelRGBA("warning unlit power stem", warnActiveBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("warning no override dot", warnActiveBytes, 51, 51, transparent)
+	if has, _ := hasSteamPixels("warning", warnActiveBytes); has {
 		t.Fatal("expected no steam pixels on warning icon")
 	}
 	assertPixelRGBA("warning dot fill", warnActiveBytes, 51, 13, color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff})
-	assertPixelRGBA("warning dot border", warnActiveBytes, 51, 5, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
+	assertPixelRGBA("warning dot border", warnActiveBytes, 51, 5, consistentCream)
 }
 
 func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
@@ -509,8 +550,15 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 			name:          "cooldown",
 			status:        caffeine.EngineStatus{State: caffeine.StateCooldown, CooldownRemaining: 32},
 			wantTitle:     []string{"Caffeine · Cooldown (32s)"},
-			wantTooltip:   []string{"AgentKit Caffeine · Cooldown (32s)", "Enabled by post-activity cooldown"},
-			forbidTooltip: []string{"Battery", "CPU"},
+			wantTooltip:   []string{"AgentKit Caffeine · Cooldown (32s)"},
+			forbidTooltip: []string{"\n", "Enabled by", "Battery", "CPU"},
+		},
+		{
+			name:          "cooldown zero remaining",
+			status:        caffeine.EngineStatus{State: caffeine.StateCooldown},
+			wantTitle:     []string{"Caffeine · Cooldown"},
+			wantTooltip:   []string{"AgentKit Caffeine · Cooldown"},
+			forbidTooltip: []string{"\n", "Enabled by", "Battery", "CPU"},
 		},
 		{
 			name:          "override finite",
@@ -673,8 +721,8 @@ func TestFormatBreakerWarningAndEnableSource(t *testing.T) {
 	}); got != "Enabled by 2 active threads (awaiting approval)" {
 		t.Errorf("FormatEnableSource(waiting 2) = %q", got)
 	}
-	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateCooldown}); got != "Enabled by post-activity cooldown" {
-		t.Errorf("FormatEnableSource(cooldown) = %q", got)
+	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateCooldown}); got != "" {
+		t.Errorf("FormatEnableSource(cooldown) = %q, want empty", got)
 	}
 	if got := FormatEnableSource(caffeine.EngineStatus{State: caffeine.StateOverride}); got != "Enabled by manual override" {
 		t.Errorf("FormatEnableSource(override) = %q", got)
@@ -1104,6 +1152,20 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		defer mu.Unlock()
 		return cancelCalls == 1 && statusItem.Title() == "Caffeine · Idle" && sourceItem.IsHidden()
 	}, "POST /cancel dispatched and status returned to IDLE")
+
+	// Push COOLDOWN state -> hides sourceItem, keeps single-line tooltip, enables Release Lock
+	broadcast(caffeine.EngineStatus{
+		State:             caffeine.StateCooldown,
+		Inhibited:         true,
+		CooldownRemaining: 42,
+	})
+	waitUntil(t, 2*time.Second, func() bool {
+		return statusItem.Title() == "Caffeine · Cooldown (42s)" &&
+			sourceItem.IsHidden() &&
+			!releaseItem.Disabled() &&
+			mb.Tooltip() == "AgentKit Caffeine · Cooldown (42s)" &&
+			!strings.Contains(mb.Tooltip(), "\n")
+	}, "SSE COOLDOWN update hides sourceItem and uses single-line tooltip")
 
 	// Push tripped circuit breaker state -> shows breakerItem, hides sourceItem, and disables Release Lock even if Inhibited
 	broadcast(caffeine.EngineStatus{
