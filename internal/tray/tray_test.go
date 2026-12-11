@@ -413,7 +413,6 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 
 	consistentCream := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff}
 	mutedTaupe := color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff}
-	unlitSymbol := color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff}
 	recessDark := color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff}
 	overrideDot := color.RGBA{R: 0xd9, G: 0x90, B: 0x44, A: 0xff}
 	transparent := color.RGBA{R: 0, G: 0, B: 0, A: 0}
@@ -421,8 +420,8 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	activeBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateActive}, false)
 	assertPixelRGBA("active transparent corner", activeBytes, 0, 0, transparent)
 	assertPixelRGBA("active mug body", activeBytes, 14, 36, consistentCream)
-	assertPixelRGBA("active recess", activeBytes, 27, 45, recessDark)
 	assertPixelRGBA("active power stem", activeBytes, 27, 34, StateColor(caffeine.StateActive, false))
+	assertPixelRGBA("active power bottom arc", activeBytes, 27, 45, StateColor(caffeine.StateActive, false))
 	assertPixelRGBA("active no override dot", activeBytes, 51, 51, transparent)
 	assertSteamColored("active", activeBytes, StateColor(caffeine.StateActive, false))
 
@@ -430,6 +429,7 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	assertPixelRGBA("cooldown transparent corner", cooldownBytes, 0, 0, transparent)
 	assertPixelRGBA("cooldown mug body", cooldownBytes, 14, 36, consistentCream)
 	assertPixelRGBA("cooldown power stem", cooldownBytes, 27, 34, StateColor(caffeine.StateCooldown, false))
+	assertPixelRGBA("cooldown power bottom arc", cooldownBytes, 27, 45, StateColor(caffeine.StateCooldown, false))
 	assertPixelRGBA("cooldown no override dot", cooldownBytes, 51, 51, transparent)
 	assertSteamColored("cooldown", cooldownBytes, StateColor(caffeine.StateCooldown, false))
 
@@ -437,6 +437,7 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	assertPixelRGBA("override transparent corner", overrideBytes, 0, 0, transparent)
 	assertPixelRGBA("override mug body", overrideBytes, 14, 36, consistentCream)
 	assertPixelRGBA("override power stem", overrideBytes, 27, 34, StateColor(caffeine.StateOverride, false))
+	assertPixelRGBA("override power bottom arc", overrideBytes, 27, 45, StateColor(caffeine.StateOverride, false))
 	assertPixelRGBA("override bottom-right dot", overrideBytes, 51, 51, overrideDot)
 	assertPixelRGBA("override bottom-right dot cutout border", overrideBytes, 51, 43, recessDark)
 	assertSteamColored("override", overrideBytes, StateColor(caffeine.StateOverride, false))
@@ -444,13 +445,15 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	waitingBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateWaitingApproval}, false)
 	assertPixelRGBA("waiting mug body", waitingBytes, 14, 36, consistentCream)
 	assertPixelRGBA("waiting power stem", waitingBytes, 27, 34, StateColor(caffeine.StateWaitingApproval, false))
+	assertPixelRGBA("waiting power bottom arc", waitingBytes, 27, 45, StateColor(caffeine.StateWaitingApproval, false))
 	assertPixelRGBA("waiting no override dot", waitingBytes, 51, 51, transparent)
 	assertSteamColored("waiting", waitingBytes, StateColor(caffeine.StateWaitingApproval, false))
 
 	idleBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateIdle}, false)
 	assertPixelRGBA("idle transparent corner", idleBytes, 0, 0, transparent)
 	assertPixelRGBA("idle mug body", idleBytes, 14, 36, consistentCream)
-	assertPixelRGBA("idle unlit power stem", idleBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("idle blank mug center top", idleBytes, 27, 34, consistentCream)
+	assertPixelRGBA("idle blank mug center bottom", idleBytes, 27, 45, consistentCream)
 	assertPixelRGBA("idle no override dot", idleBytes, 51, 51, transparent)
 	if has, _ := hasSteamPixels("idle", idleBytes); has {
 		t.Fatal("expected no steam pixels on idle icon")
@@ -458,7 +461,7 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 
 	assertPixelRGBA("offline transparent corner", offlineBytes, 0, 0, transparent)
 	assertPixelRGBA("offline mug body", offlineBytes, 14, 36, mutedTaupe)
-	assertPixelRGBA("offline unlit power stem", offlineBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("offline blank mug center", offlineBytes, 27, 34, mutedTaupe)
 	assertPixelRGBA("offline no override dot", offlineBytes, 51, 51, transparent)
 	if has, _ := hasSteamPixels("offline", offlineBytes); has {
 		t.Fatal("expected no steam pixels on offline icon")
@@ -470,7 +473,8 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	}, false)
 	assertPixelRGBA("warning transparent corner", warnActiveBytes, 0, 0, transparent)
 	assertPixelRGBA("warning consistent mug body", warnActiveBytes, 14, 36, consistentCream)
-	assertPixelRGBA("warning unlit power stem", warnActiveBytes, 27, 34, unlitSymbol)
+	assertPixelRGBA("warning blank mug center top", warnActiveBytes, 27, 34, consistentCream)
+	assertPixelRGBA("warning blank mug center bottom", warnActiveBytes, 27, 45, consistentCream)
 	assertPixelRGBA("warning no override dot", warnActiveBytes, 51, 51, transparent)
 	if has, _ := hasSteamPixels("warning", warnActiveBytes); has {
 		t.Fatal("expected no steam pixels on warning icon")

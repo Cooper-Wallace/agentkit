@@ -107,13 +107,11 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 	// 3. Crisp saucer base beneath the cup (y:[53..57])
 	drawRoundedRect(img, 6, 53, 48, 57, 2.0, mugColor)
 
-	// 4. Recessed power symbol (⏻) centered on the mug body (27.0, 37.5)
+	// 4. Larger, bold power symbol (⏻) directly on the cream mug face centered at (27.0, 38.0) when active
 	lit := !offline && !warning && state != caffeine.StateIdle
-	symbolColor := color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff}
 	if lit {
-		symbolColor = StateColor(state, false)
+		drawPowerEmblem(img, 27.0, 38.0, StateColor(state, false))
 	}
-	drawPowerEmblem(img, 27.0, 37.5, symbolColor)
 
 	// 5. Colored rising steam waves above the mug (y:[10..21]) when lit
 	if lit {
@@ -164,23 +162,9 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 }
 
 func drawPowerEmblem(img *image.NRGBA, cx, cy float64, symbolColor color.RGBA) {
-	// Dark espresso circular recess (#16110e, radius 9.5) for crisp panel contrast.
-	recessColor := color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff}
-	recessR := 9.5
-	for y := int(math.Floor(cy - recessR - 1)); y <= int(math.Ceil(cy + recessR + 1)); y++ {
-		for x := int(math.Floor(cx - recessR - 1)); x <= int(math.Ceil(cx + recessR + 1)); x++ {
-			dist := math.Hypot(float64(x)-cx, float64(y)-cy)
-			if dist <= recessR+0.5 {
-				c := recessColor
-				c.A = uint8(math.Round(255.0 * clamp01(recessR+0.5-dist)))
-				blendPixel(img, x, y, c)
-			}
-		}
-	}
-
-	// Open circular arc (radius 5.6, thickness 2.2) with [-38°, +38°] top gap around 12 o'clock.
-	arcR := 5.6
-	halfThick := 1.1
+	// Open circular arc (radius 7.2, thickness 3.3) with [-38°, +38°] top gap around 12 o'clock.
+	arcR := 7.2
+	halfThick := 1.65
 	const topGapDeg = 38.0
 	for y := int(math.Floor(cy - arcR - halfThick - 1)); y <= int(math.Ceil(cy + arcR + halfThick + 1)); y++ {
 		for x := int(math.Floor(cx - arcR - halfThick - 1)); x <= int(math.Ceil(cx + arcR + halfThick + 1)); x++ {
@@ -202,8 +186,24 @@ func drawPowerEmblem(img *image.NRGBA, cx, cy float64, symbolColor color.RGBA) {
 		}
 	}
 
-	// Crisp vertical power stem at 12 o'clock (x: 26..28, y: 31..37).
-	drawRect(img, 26, 31, 28, 37, symbolColor)
+	// Vertical power stem at 12 o'clock (x:[25..29], width ~3.4px, y:[29..37], rounded caps).
+	stemHalfThick := 1.7
+	stemYTop := 30.7
+	stemYBot := 35.3
+	for y := 29; y <= 37; y++ {
+		for x := 25; x <= 29; x++ {
+			dx := float64(x) - cx
+			clampY := math.Max(stemYTop, math.Min(float64(y), stemYBot))
+			dy := float64(y) - clampY
+			dist := math.Hypot(dx, dy)
+			if dist <= stemHalfThick+0.5 {
+				alpha := clamp01(stemHalfThick + 0.5 - dist)
+				c := symbolColor
+				c.A = uint8(math.Round(255.0 * alpha))
+				blendPixel(img, x, y, c)
+			}
+		}
+	}
 }
 
 func drawNotifierDot(img *image.NRGBA, cx, cy, dotR, borderR float64, dotColor, borderColor color.RGBA) {
