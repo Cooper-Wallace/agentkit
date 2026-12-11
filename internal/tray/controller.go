@@ -25,7 +25,6 @@ const (
 	defaultReconnectMs      = 1000
 	maxReconnectBackoff     = 15 * time.Second
 	maxSSEScannerBufferSize = 1024 * 1024
-	maxLeaseMenuSlots       = 5
 )
 
 // EmbeddedServer abstracts a locally started caffeine HTTP/SSE daemon.
@@ -190,21 +189,13 @@ func (c *Controller) Run(ctx context.Context) error {
 		statusItem := c.cfg.Backend.AddMenuItem(FormatStatusMenuTitle(initStatus, initOffline), "Current caffeine engine status")
 		statusItem.Disable()
 
+		sourceItem := c.cfg.Backend.AddMenuItem("", "Reason wake lock is active")
+		sourceItem.Disable()
+		sourceItem.Hide()
+
 		breakerItem := c.cfg.Backend.AddMenuItem("Warning:", "Hardware safety breaker warning")
 		breakerItem.Disable()
 		breakerItem.Hide()
-
-		leasesHeaderItem := c.cfg.Backend.AddMenuItem("Active Leases", "Active agent wake leases")
-		leasesHeaderItem.Disable()
-		leasesHeaderItem.Hide()
-
-		var leaseSlots [maxLeaseMenuSlots]MenuItemHandle
-		for i := 0; i < maxLeaseMenuSlots; i++ {
-			slot := c.cfg.Backend.AddMenuItem("", "Active wake lease")
-			slot.Disable()
-			slot.Hide()
-			leaseSlots[i] = slot
-		}
 
 		c.cfg.Backend.AddSeparator()
 
@@ -236,14 +227,23 @@ func (c *Controller) Run(ctx context.Context) error {
 			c.cfg.Backend.SetTooltip(FormatTooltip(st, offline))
 			statusItem.SetTitle(FormatStatusMenuTitle(st, offline))
 
+			if !offline && !st.CircuitBreakers.Tripped {
+				if src := FormatEnableSource(st); src != "" {
+					sourceItem.SetTitle(src)
+					sourceItem.Show()
+				} else {
+					sourceItem.Hide()
+				}
+			} else {
+				sourceItem.Hide()
+			}
+
 			if !offline && st.CircuitBreakers.Tripped {
 				breakerItem.SetTitle("Warning: Caffeine disabled — " + FormatBreakerWarning(st.CircuitBreakers))
 				breakerItem.Show()
 			} else {
 				breakerItem.Hide()
 			}
-
-			updateLeasesMenu(st, offline, leasesHeaderItem, leaseSlots[:])
 
 			if canReleaseLock(st, offline) {
 				releaseItem.Enable()
@@ -561,41 +561,44 @@ func canReleaseLock(st caffeine.EngineStatus, offline bool) bool {
 	return !offline && !st.CircuitBreakers.Tripped && (st.OverrideActive || st.State == caffeine.StateCooldown || st.Inhibited)
 }
 
-func updateLeasesMenu(st caffeine.EngineStatus, offline bool, header MenuItemHandle, slots []MenuItemHandle) {
-	if offline || len(st.Leases) == 0 {
-		header.Hide()
-		for _, slot := range slots {
-			slot.Hide()
-		}
-		return
+func activeThreadCount(st caffeine.EngineStatus) int {
+	if st.ActiveLeases > 0 {
+		return st.ActiveLeases
 	}
+	return len(st.Leases)
+}
 
-	leaseCount := len(st.Leases)
-	if st.ActiveLeases > leaseCount {
-		leaseCount = st.ActiveLeases
+func formatThreadCount(n int) string {
+	if n == 1 {
+		return "1 thread"
 	}
-	header.SetTitle(fmt.Sprintf("Active Leases: %d", leaseCount))
-	header.Show()
+	return fmt.Sprintf("%d threads", n)
+}
 
-	n := len(st.Leases)
-	if n <= len(slots) {
-		for i := 0; i < n; i++ {
-			slots[i].SetTitle(FormatLeaseMenuLine(st.Leases[i]))
-			slots[i].Show()
+// FormatEnableSource returns a concise explanation of why caffeine is enabled without exposing thread or session IDs.
+func FormatEnableSource(st caffeine.EngineStatus) string {
+	n := activeThreadCount(st)
+	switch st.State {
+	case caffeine.StateOverride:
+		if n > 0 {
+			return "Enabled by manual override (" + formatThreadCount(n) + " active)"
 		}
-		for i := n; i < len(slots); i++ {
-			slots[i].Hide()
+		return "Enabled by manual override"
+	case caffeine.StateActive:
+		if n <= 1 {
+			return "Enabled by active thread"
 		}
-		return
+		return fmt.Sprintf("Enabled by %d active threads", n)
+	case caffeine.StateWaitingApproval:
+		if n <= 1 {
+			return "Enabled by active thread (awaiting approval)"
+		}
+		return fmt.Sprintf("Enabled by %d active threads (awaiting approval)", n)
+	case caffeine.StateCooldown:
+		return "Enabled by post-activity cooldown"
+	default:
+		return ""
 	}
-
-	visible := len(slots) - 1
-	for i := 0; i < visible; i++ {
-		slots[i].SetTitle(FormatLeaseMenuLine(st.Leases[i]))
-		slots[i].Show()
-	}
-	slots[visible].SetTitle(fmt.Sprintf("  • +%d more active lease(s)", n-visible))
-	slots[visible].Show()
 }
 
 // FormatBreakerWarning returns a concise human-readable reason when a safety circuit breaker is tripped.
@@ -620,30 +623,6 @@ func FormatBreakerWarning(cb caffeine.CircuitBreakerStatus) string {
 	}
 }
 
-func leaseDisplayName(lease caffeine.LeaseInfo) string {
-	if sid := strings.TrimSpace(lease.SessionID); sid != "" {
-		return sid
-	}
-	if agent := strings.TrimSpace(lease.AgentName); agent != "" {
-		return agent
-	}
-	return "unknown"
-}
-
-// FormatLeaseMenuLine formats a single disabled lease entry row for the native tray menu.
-func FormatLeaseMenuLine(lease caffeine.LeaseInfo) string {
-	name := leaseDisplayName(lease)
-	state := string(lease.State)
-	if state == "" {
-		state = string(caffeine.StateActive)
-	}
-	task := strings.TrimSpace(lease.Task)
-	if task != "" {
-		return fmt.Sprintf("  • %s (%s) — %s", name, state, task)
-	}
-	return fmt.Sprintf("  • %s (%s)", name, state)
-}
-
 // FormatStatusMenuTitle formats the disabled status header menu item text.
 func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 	if offline {
@@ -655,7 +634,7 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 
 	switch st.State {
 	case caffeine.StateActive:
-		return "Caffeine · Active (Sleep Locked)"
+		return fmt.Sprintf("Caffeine · Active (%s)", formatThreadCount(activeThreadCount(st)))
 	case caffeine.StateCooldown:
 		if st.CooldownRemaining > 0 {
 			return fmt.Sprintf("Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
@@ -663,12 +642,12 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 		return "Caffeine · Cooldown"
 	case caffeine.StateOverride:
 		if st.OverrideRemaining < 0 {
-			return "Caffeine · Force Awake (Indefinite)"
+			return "Caffeine · Manual Override (Indefinite)"
 		}
 		if st.OverrideRemaining > 0 {
-			return fmt.Sprintf("Caffeine · Force Awake (%s)", formatRemainingSeconds(st.OverrideRemaining))
+			return fmt.Sprintf("Caffeine · Manual Override (%s)", formatRemainingSeconds(st.OverrideRemaining))
 		}
-		return "Caffeine · Force Awake"
+		return "Caffeine · Manual Override"
 	case caffeine.StateWaitingApproval:
 		return "Caffeine · Awaiting Approval"
 	case caffeine.StateIdle, "":
@@ -680,65 +659,36 @@ func FormatStatusMenuTitle(st caffeine.EngineStatus, offline bool) string {
 
 // FormatTooltip formats the multi-line hover tooltip for the tray icon.
 func FormatTooltip(st caffeine.EngineStatus, offline bool) string {
-	var line1 string
-	switch {
-	case offline:
-		line1 = "AgentKit Caffeine · Offline"
-	case st.CircuitBreakers.Tripped:
-		line1 = "AgentKit Caffeine · Disabled"
-	case st.State == caffeine.StateActive:
-		n := len(st.Leases)
-		if st.ActiveLeases > n {
-			n = st.ActiveLeases
-		}
-		if n > 0 {
-			line1 = fmt.Sprintf("AgentKit Caffeine · Active (%d session(s))", n)
-		} else {
-			line1 = "AgentKit Caffeine · Active"
-		}
-	case st.State == caffeine.StateCooldown:
+	if offline {
+		return "AgentKit Caffeine · Offline"
+	}
+	if st.CircuitBreakers.Tripped {
+		return "AgentKit Caffeine · Disabled\nCaffeine disabled: " + FormatBreakerWarning(st.CircuitBreakers)
+	}
+
+	switch st.State {
+	case caffeine.StateActive:
+		return fmt.Sprintf("AgentKit Caffeine · Active (%s)\n%s", formatThreadCount(activeThreadCount(st)), FormatEnableSource(st))
+	case caffeine.StateCooldown:
 		if st.CooldownRemaining > 0 {
-			line1 = fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)", formatRemainingSeconds(st.CooldownRemaining))
-		} else {
-			line1 = "AgentKit Caffeine · Cooldown"
+			return fmt.Sprintf("AgentKit Caffeine · Cooldown (%s)\n%s", formatRemainingSeconds(st.CooldownRemaining), FormatEnableSource(st))
 		}
-	case st.State == caffeine.StateOverride:
+		return "AgentKit Caffeine · Cooldown\n" + FormatEnableSource(st)
+	case caffeine.StateOverride:
 		if st.OverrideRemaining < 0 {
-			line1 = "AgentKit Caffeine · Force Awake (Indefinite)"
-		} else if st.OverrideRemaining > 0 {
-			line1 = fmt.Sprintf("AgentKit Caffeine · Force Awake (%s)", formatRemainingSeconds(st.OverrideRemaining))
-		} else {
-			line1 = "AgentKit Caffeine · Force Awake"
+			return "AgentKit Caffeine · Manual Override (Indefinite)\n" + FormatEnableSource(st)
 		}
-	case st.State == caffeine.StateWaitingApproval:
-		line1 = "AgentKit Caffeine · Awaiting Approval"
-	case st.State == caffeine.StateIdle || st.State == "":
-		line1 = "AgentKit Caffeine · Idle"
+		if st.OverrideRemaining > 0 {
+			return fmt.Sprintf("AgentKit Caffeine · Manual Override (%s)\n%s", formatRemainingSeconds(st.OverrideRemaining), FormatEnableSource(st))
+		}
+		return "AgentKit Caffeine · Manual Override\n" + FormatEnableSource(st)
+	case caffeine.StateWaitingApproval:
+		return "AgentKit Caffeine · Awaiting Approval\n" + FormatEnableSource(st)
+	case caffeine.StateIdle, "":
+		return "AgentKit Caffeine · Idle"
 	default:
-		line1 = fmt.Sprintf("AgentKit Caffeine · %s", st.State)
+		return fmt.Sprintf("AgentKit Caffeine · %s", st.State)
 	}
-
-	lines := []string{line1}
-
-	if !offline && st.CircuitBreakers.Tripped {
-		lines = append(lines, "Caffeine disabled: "+FormatBreakerWarning(st.CircuitBreakers))
-	} else if !offline && len(st.Leases) > 0 {
-		limit := 2
-		if len(st.Leases) < limit {
-			limit = len(st.Leases)
-		}
-		names := make([]string, 0, limit)
-		for i := 0; i < limit; i++ {
-			names = append(names, leaseDisplayName(st.Leases[i]))
-		}
-		summary := "Active: " + strings.Join(names, ", ")
-		if len(st.Leases) > limit {
-			summary += fmt.Sprintf(" +%d more", len(st.Leases)-limit)
-		}
-		lines = append(lines, summary)
-	}
-
-	return strings.Join(lines, "\n")
 }
 
 func formatRemainingSeconds(sec float64) string {
