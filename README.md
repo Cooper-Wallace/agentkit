@@ -455,6 +455,7 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 │   ├── quota/                    # Quota telemetry parser and fallback routing
 │   ├── server/                   # HTTP loopback daemon for wake-lock arbitration
 │   ├── template/                 # Project directives and hook scaffolder
+│   ├── tray/                     # Pure-Go native SNI + DBusMenu system tray
 │   └── vault/                    # Obsidian AgentVault parser, ingest, and sync
 │
 ├── config/                       # Embedded standard catalogs (embed.FS)
@@ -477,29 +478,27 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 │   ├── tools/                    # Reusable project utility scripts
 │   └── templates/                # Project scaffolding templates (AGENTS.md, project-GEMINI.md, hooks.json)
 │
-├── docs/                         # Comprehensive documentation
-│   ├── permissions-matrix.md     # Permission classifications and safety tiers
-│   ├── gemini-md-guide.md        # Guide on agent cascading rules
-│   ├── mcp-guide.md              # MCP standardization & decoupled secrets guide
-│   ├── plugins-and-hooks-guide.md# Guide on lifecycle hooks and plugin architectures
-│   ├── replication-guide.md      # Multi-machine setup checklist
-│   ├── settings-reference.md     # Settings schema and options reference
-│   └── decisions/                # Architecture Decision Records (ADRs)
-│       ├── 0001-permission-merging-strategy.md
-│       ├── 0002-dual-naming-convention.md
-│       ├── 0003-global-vs-workspace-rules.md
-│       ├── 0004-plugin-and-hook-templating.md
-│       ├── 0005-declarative-mcp-management-and-env-advisories.md
-│       ├── 0006-token-compression-and-cross-repo-memory.md
-│       ├── 0007-agentkit-harness-agnostic-standardisation.md
-│       ├── 0008-harness-project-bifurcation-and-aptitude-consolidation.md
-│       ├── 0009-quota-aware-model-routing.md
-│       ├── 0010-obsidian-perpetual-knowledge-vault.md
-│       ├── 0011-git-tree-management-and-worktree-isolation.md
-│       ├── 0012-wake-lock-and-visual-state.md
-│       └── 0013-dock-based-caffeine-hud-and-visual-design.md
-│
-└── ui/                           # Caffeine HUD Dock Electron/Vite frontend and tests (`npm test`)
+└── docs/                         # Comprehensive documentation
+    ├── permissions-matrix.md     # Permission classifications and safety tiers
+    ├── gemini-md-guide.md        # Guide on agent cascading rules
+    ├── mcp-guide.md              # MCP standardization & decoupled secrets guide
+    ├── plugins-and-hooks-guide.md# Guide on lifecycle hooks and plugin architectures
+    ├── replication-guide.md      # Multi-machine setup checklist
+    ├── settings-reference.md     # Settings schema and options reference
+    └── decisions/                # Architecture Decision Records (ADRs)
+        ├── 0001-permission-merging-strategy.md
+        ├── 0002-dual-naming-convention.md
+        ├── 0003-global-vs-workspace-rules.md
+        ├── 0004-plugin-and-hook-templating.md
+        ├── 0005-declarative-mcp-management-and-env-advisories.md
+        ├── 0006-token-compression-and-cross-repo-memory.md
+        ├── 0007-agentkit-harness-agnostic-standardisation.md
+        ├── 0008-harness-project-bifurcation-and-aptitude-consolidation.md
+        ├── 0009-quota-aware-model-routing.md
+        ├── 0010-obsidian-perpetual-knowledge-vault.md
+        ├── 0011-git-tree-management-and-worktree-isolation.md
+        ├── 0012-wake-lock-and-visual-state.md
+        └── 0013-dock-based-caffeine-hud-and-visual-design.md
 ```
 
 ---
@@ -525,11 +524,6 @@ Run the automated Go test suite with race detection and coverage:
 ```bash
 go test -v -race -cover ./...
 go vet ./...
-```
-
-Run the UI test suite:
-```bash
-cd ui && npm test
 ```
 
 ---

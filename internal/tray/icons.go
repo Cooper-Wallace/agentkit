@@ -24,29 +24,29 @@ var (
 	iconCache   = make(map[iconCacheKey][]byte)
 )
 
-// StateColor returns the RGBA badge ring color corresponding to an engine state.
+// StateColor returns the warm espresso/crema RGBA color corresponding to an engine state.
 func StateColor(state caffeine.State, offline bool) color.RGBA {
 	if offline {
-		return color.RGBA{R: 0x4f, G: 0x42, B: 0x3b, A: 0xff} // Dim Warm Umber #4f423b
+		return color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff} // Muted Espresso #6e594d
 	}
 
 	switch state {
 	case caffeine.StateActive:
-		return color.RGBA{R: 0xc9, G: 0x8a, B: 0x4c, A: 0xff} // Warm Crema Gold #c98a4c (--accent-active)
+		return color.RGBA{R: 0xc9, G: 0x8a, B: 0x4c, A: 0xff} // Warm Crema Gold #c98a4c
 	case caffeine.StateCooldown:
-		return color.RGBA{R: 0xad, G: 0x6a, B: 0x3b, A: 0xff} // Roasted Caramel #ad6a3b (--accent-cooldown)
+		return color.RGBA{R: 0xad, G: 0x6a, B: 0x3b, A: 0xff} // Roasted Caramel #ad6a3b
 	case caffeine.StateOverride:
-		return color.RGBA{R: 0xb5, G: 0x76, B: 0x42, A: 0xff} // Amber Roast #b57642 (--accent-override)
+		return color.RGBA{R: 0xb5, G: 0x76, B: 0x42, A: 0xff} // Amber Roast #b57642
 	case caffeine.StateWaitingApproval:
-		return color.RGBA{R: 0xbd, G: 0x62, B: 0x38, A: 0xff} // Burnt Sienna #bd6238 (--accent-approval)
+		return color.RGBA{R: 0xbd, G: 0x62, B: 0x38, A: 0xff} // Burnt Sienna #bd6238
 	case caffeine.StateIdle:
-		return color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff} // Muted Espresso #6e594d (--accent-idle)
+		return color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff} // Warm Taupe #9e8b7d
 	default:
-		return color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff}
+		return color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff}
 	}
 }
 
-// IconForStatus renders and caches a 64x64 RGBA PNG coffee-cup emblem for the given status.
+// IconForStatus renders and caches a 64x64 frameless RGBA PNG coffee-cup silhouette for the given status.
 func IconForStatus(st caffeine.EngineStatus, offline bool) []byte {
 	warning := !offline && st.CircuitBreakers.Tripped
 	key := iconCacheKey{
@@ -74,66 +74,28 @@ func IconForStatus(st caffeine.EngineStatus, offline bool) []byte {
 func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, iconSize, iconSize))
 
-	ringColor := StateColor(state, offline)
-	bgColor := color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff} // --bg-desktop
-
-	cupColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff} // --text-main
-	if offline {
-		cupColor = color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff} // --text-muted
-	} else if state == caffeine.StateIdle {
-		cupColor = color.RGBA{R: 0xc9, G: 0xb9, B: 0xaa, A: 0xff} // Soft warm cream
+	cupColor := StateColor(state, offline)
+	if warning {
+		cupColor = color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff} // Muted #9e8b7d when safety-disabled
 	}
 
-	// 1. Circular dark badge with colored outer ring
-	cx, cy := 31.5, 31.5
-	outerR := 30.0
-	innerR := 25.5
-	for y := 0; y < iconSize; y++ {
-		for x := 0; x < iconSize; x++ {
-			dx := float64(x) - cx
-			dy := float64(y) - cy
-			dist := math.Hypot(dx, dy)
+	// 1. Frameless coffee cup body on transparent canvas (x:[10..44], y:[24..50], rounded bottom)
+	drawRoundedRect(img, 10, 24, 44, 50, 7.0, cupColor)
+	// Crisp flat top rim
+	drawRect(img, 10, 24, 44, 34, cupColor)
 
-			if dist > outerR+0.5 {
-				continue
-			}
-
-			outerAlpha := clamp01(outerR + 0.5 - dist)
-			if dist >= innerR {
-				// Ring region with soft inner blend onto dark badge
-				ringAlpha := clamp01(dist - innerR + 0.5)
-				c := lerpColor(bgColor, ringColor, ringAlpha)
-				c.A = uint8(math.Round(255.0 * outerAlpha))
-				blendPixel(img, x, y, c)
-			} else {
-				c := bgColor
-				c.A = uint8(math.Round(255.0 * outerAlpha))
-				blendPixel(img, x, y, c)
-			}
-		}
-	}
-
-	// 2. Coffee cup body (x in [17, 40], y in [27, 44], tapered lower corners)
-	drawRoundedRect(img, 17, 27, 40, 44, 4.5, cupColor)
-	// Flatten top rim slightly so cup has a crisp open mug top
-	drawRect(img, 17, 27, 40, 32, cupColor)
-	// Subtle coffee surface accent strip inside top rim
-	if !offline && state != caffeine.StateIdle {
-		drawRect(img, 19, 28, 38, 30, ringColor)
-	}
-
-	// 3. Cup handle on the right side
-	hx, hy := 40.0, 35.0
-	for y := 27; y <= 43; y++ {
-		for x := 39; x <= 48; x++ {
+	// 2. Bold cup handle on the right side (x:[43..55], y:[28..45])
+	hx, hy := 44.5, 36.5
+	for y := 27; y <= 46; y++ {
+		for x := 43; x <= 55; x++ {
 			dx := float64(x) - hx
 			dy := float64(y) - hy
-			if dx < 0 {
+			if dx < -1.0 {
 				continue
 			}
 			dist := math.Hypot(dx, dy)
-			if dist >= 3.2 && dist <= 6.8 {
-				alpha := clamp01(math.Min(dist-3.2+0.5, 6.8-dist+0.5))
+			if dist >= 4.4 && dist <= 9.2 {
+				alpha := clamp01(math.Min(dist-4.4+0.5, 9.2-dist+0.5))
 				c := cupColor
 				c.A = uint8(math.Round(float64(c.A) * alpha))
 				blendPixel(img, x, y, c)
@@ -141,22 +103,42 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 		}
 	}
 
-	// 4. Saucer beneath the cup
-	drawRoundedRect(img, 14, 46, 44, 50, 2.0, cupColor)
+	// 3. Crisp saucer base beneath the cup (y:[53..57])
+	drawRoundedRect(img, 6, 53, 48, 57, 2.0, cupColor)
 
-	// 5. Steam waves when active/cooldown/override/waiting
-	if !offline && state != caffeine.StateIdle {
-		steamOffsets := []float64{22.5, 28.5, 34.5}
+	// 4. Manual Force Awake indicator dot centered on the cup body
+	if !offline && !warning && state == caffeine.StateOverride {
+		dotColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff}
+		dotR := 3.5
+		for y := 33; y <= 41; y++ {
+			for x := 23; x <= 31; x++ {
+				dist := math.Hypot(float64(x)-27.0, float64(y)-37.0)
+				if dist <= dotR+0.5 {
+					c := dotColor
+					c.A = uint8(math.Round(255.0 * clamp01(dotR+0.5-dist)))
+					blendPixel(img, x, y, c)
+				}
+			}
+		}
+	}
+
+	// 5. Rising steam waves when active/cooldown/override/waiting (omitted when idle, offline, or warning)
+	if !offline && !warning && state != caffeine.StateIdle {
+		steamColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff}
+		if state == caffeine.StateCooldown {
+			steamColor = color.RGBA{R: 0xe8, G: 0xd5, B: 0xc0, A: 0xff}
+		}
+		steamOffsets := []float64{18.0, 27.0, 36.0}
 		for idx, sx := range steamOffsets {
 			phase := float64(idx) * 0.9
-			for y := 13; y <= 24; y++ {
-				waveX := sx + math.Sin(float64(y)*0.55+phase)*1.4
-				for x := int(math.Floor(waveX - 2)); x <= int(math.Ceil(waveX+2)); x++ {
+			for y := 7; y <= 20; y++ {
+				waveX := sx + math.Sin(float64(y)*0.45+phase)*1.6
+				for x := int(math.Floor(waveX - 2.5)); x <= int(math.Ceil(waveX+2.5)); x++ {
 					dist := math.Abs(float64(x) - waveX)
-					if dist <= 1.35 {
-						alpha := clamp01(1.35 - dist)
-						c := ringColor
-						c.A = uint8(math.Round(235.0 * alpha))
+					if dist <= 1.75 {
+						alpha := clamp01(1.75 - dist)
+						c := steamColor
+						c.A = uint8(math.Round(240.0 * alpha))
 						blendPixel(img, x, y, c)
 					}
 				}
@@ -166,13 +148,13 @@ func renderIcon(state caffeine.State, warning bool, offline bool) []byte {
 
 	// 6. Circuit-breaker warning badge dot (#c4554d with #f4eee6 border) in top-right corner
 	if warning {
-		wx, wy := 50.0, 14.0
-		borderR := 9.0
-		dotR := 6.8
-		borderColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff} // --text-main
-		dotColor := color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff}    // --accent-danger
-		for y := 3; y <= 25; y++ {
-			for x := 39; x <= 61; x++ {
+		wx, wy := 51.0, 13.0
+		borderR := 9.5
+		dotR := 7.0
+		borderColor := color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff}
+		dotColor := color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff}
+		for y := 2; y <= 24; y++ {
+			for x := 40; x <= 62; x++ {
 				dist := math.Hypot(float64(x)-wx, float64(y)-wy)
 				if dist > borderR+0.5 {
 					continue

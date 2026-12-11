@@ -322,14 +322,13 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 	if got := StateColor(caffeine.StateWaitingApproval, false); got.R != 0xbd || got.G != 0x62 || got.B != 0x38 || got.A != 0xff {
 		t.Fatalf("unexpected WAITING_APPROVAL color: %+v", got)
 	}
-	if got := StateColor(caffeine.StateIdle, false); got.R != 0x6e || got.G != 0x59 || got.B != 0x4d || got.A != 0xff {
+	if got := StateColor(caffeine.StateIdle, false); got.R != 0x9e || got.G != 0x8b || got.B != 0x7d || got.A != 0xff {
 		t.Fatalf("unexpected IDLE color: %+v", got)
 	}
-	if got := StateColor(caffeine.StateIdle, true); got.R != 0x4f || got.G != 0x42 || got.B != 0x3b || got.A != 0xff {
+	if got := StateColor(caffeine.StateIdle, true); got.R != 0x6e || got.G != 0x59 || got.B != 0x4d || got.A != 0xff {
 		t.Fatalf("unexpected offline color: %+v", got)
 	}
 
-	// Verify rendered badge background, cup colors, and warning dot colors
 	assertPixelRGBA := func(label string, pngBytes []byte, x, y int, want color.RGBA) {
 		t.Helper()
 		decoded, err := png.Decode(bytes.NewReader(pngBytes))
@@ -342,45 +341,101 @@ func TestIconForStatus_ValidPNGsAndWarningDiffers(t *testing.T) {
 		}
 	}
 
+	hasSteamPixels := func(label string, pngBytes []byte) bool {
+		t.Helper()
+		decoded, err := png.Decode(bytes.NewReader(pngBytes))
+		if err != nil {
+			t.Fatalf("%s decode: %v", label, err)
+		}
+		for y := 7; y <= 20; y++ {
+			for x := 14; x <= 40; x++ {
+				c := color.RGBAModel.Convert(decoded.At(x, y)).(color.RGBA)
+				if c.A > 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
 	activeBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateActive}, false)
-	assertPixelRGBA("active badge bg", activeBytes, 10, 32, color.RGBA{R: 0x16, G: 0x11, B: 0x0e, A: 0xff})
-	assertPixelRGBA("active cup", activeBytes, 28, 36, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
+	assertPixelRGBA("active transparent corner", activeBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("active cup", activeBytes, 18, 37, color.RGBA{R: 0xc9, G: 0x8a, B: 0x4c, A: 0xff})
+	if !hasSteamPixels("active", activeBytes) {
+		t.Fatal("expected steam pixels on active icon")
+	}
+
+	cooldownBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateCooldown}, false)
+	assertPixelRGBA("cooldown transparent corner", cooldownBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("cooldown cup", cooldownBytes, 18, 37, color.RGBA{R: 0xad, G: 0x6a, B: 0x3b, A: 0xff})
+	if !hasSteamPixels("cooldown", cooldownBytes) {
+		t.Fatal("expected steam pixels on cooldown icon")
+	}
+
+	overrideBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateOverride}, false)
+	assertPixelRGBA("override transparent corner", overrideBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("override cup", overrideBytes, 18, 37, color.RGBA{R: 0xb5, G: 0x76, B: 0x42, A: 0xff})
+	assertPixelRGBA("override center dot", overrideBytes, 27, 37, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
+	if !hasSteamPixels("override", overrideBytes) {
+		t.Fatal("expected steam pixels on override icon")
+	}
+
+	waitingBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateWaitingApproval}, false)
+	assertPixelRGBA("waiting cup", waitingBytes, 18, 37, color.RGBA{R: 0xbd, G: 0x62, B: 0x38, A: 0xff})
+	if !hasSteamPixels("waiting", waitingBytes) {
+		t.Fatal("expected steam pixels on waiting approval icon")
+	}
 
 	idleBytes := IconForStatus(caffeine.EngineStatus{State: caffeine.StateIdle}, false)
-	assertPixelRGBA("idle cup", idleBytes, 28, 36, color.RGBA{R: 0xc9, G: 0xb9, B: 0xaa, A: 0xff})
+	assertPixelRGBA("idle transparent corner", idleBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("idle cup", idleBytes, 18, 37, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
+	if hasSteamPixels("idle", idleBytes) {
+		t.Fatal("expected no steam pixels on idle icon")
+	}
 
-	assertPixelRGBA("offline cup", offlineBytes, 28, 36, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
+	assertPixelRGBA("offline transparent corner", offlineBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("offline cup", offlineBytes, 18, 37, color.RGBA{R: 0x6e, G: 0x59, B: 0x4d, A: 0xff})
+	if hasSteamPixels("offline", offlineBytes) {
+		t.Fatal("expected no steam pixels on offline icon")
+	}
 
 	warnActiveBytes := IconForStatus(caffeine.EngineStatus{
 		State:           caffeine.StateActive,
-		CircuitBreakers: caffeine.CircuitBreakerStatus{Tripped: true, Reason: "thermal limit"},
+		CircuitBreakers: caffeine.CircuitBreakerStatus{Tripped: true, ThermalTripped: true, Reason: "thermal limit"},
 	}, false)
-	assertPixelRGBA("warning dot fill", warnActiveBytes, 50, 14, color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff})
-	assertPixelRGBA("warning dot border", warnActiveBytes, 50, 6, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
+	assertPixelRGBA("warning transparent corner", warnActiveBytes, 0, 0, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+	assertPixelRGBA("warning muted cup", warnActiveBytes, 18, 37, color.RGBA{R: 0x9e, G: 0x8b, B: 0x7d, A: 0xff})
+	if hasSteamPixels("warning", warnActiveBytes) {
+		t.Fatal("expected no steam pixels on warning icon")
+	}
+	assertPixelRGBA("warning dot fill", warnActiveBytes, 51, 13, color.RGBA{R: 0xc4, G: 0x55, B: 0x4d, A: 0xff})
+	assertPixelRGBA("warning dot border", warnActiveBytes, 51, 5, color.RGBA{R: 0xf4, G: 0xee, B: 0xe6, A: 0xff})
 }
 
 func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 	cases := []struct {
-		name        string
-		status      caffeine.EngineStatus
-		offline     bool
-		wantTitle   []string
-		wantTooltip []string
+		name           string
+		status         caffeine.EngineStatus
+		offline        bool
+		wantTitle      []string
+		wantTooltip    []string
+		forbidTooltip  []string
 	}{
 		{
-			name:        "idle",
-			status:      caffeine.EngineStatus{State: caffeine.StateIdle},
-			wantTitle:   []string{"IDLE (Unlocked)"},
-			wantTooltip: []string{"IDLE (Unlocked)"},
+			name:          "idle",
+			status:        caffeine.EngineStatus{State: caffeine.StateIdle},
+			wantTitle:     []string{"Caffeine · Idle"},
+			wantTooltip:   []string{"AgentKit Caffeine · Idle"},
+			forbidTooltip: []string{"Battery", "CPU", "Lid"},
 		},
 		{
-			name: "active with leases and hardware",
+			name: "active with leases and healthy hardware omits telemetry",
 			status: caffeine.EngineStatus{
 				State:        caffeine.StateActive,
 				ActiveLeases: 2,
 				Leases: []caffeine.LeaseInfo{
 					{SessionID: "subagent-42", State: caffeine.StateActive, Task: "tests"},
-					{SessionID: "session-1", State: caffeine.StateActive},
+					{SessionID: "subagent-43", State: caffeine.StateActive},
 				},
 				Hardware: caffeine.HardwareMetrics{
 					HasBattery:      true,
@@ -391,35 +446,56 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					LidClosed:       false,
 				},
 			},
-			wantTitle:   []string{"ACTIVE (Sleep Locked)"},
-			wantTooltip: []string{"ACTIVE (Sleep Locked)", "Leases: 2 active (subagent-42, session-1)", "Battery 92% (Discharging) · CPU 41°C · Lid Open"},
+			wantTitle:     []string{"Caffeine · Active (Sleep Locked)"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active (2 session(s))", "Active: subagent-42, subagent-43"},
+			forbidTooltip: []string{"Battery", "CPU", "Lid"},
 		},
 		{
-			name:        "cooldown",
-			status:      caffeine.EngineStatus{State: caffeine.StateCooldown, CooldownRemaining: 32},
-			wantTitle:   []string{"COOLDOWN (32s remaining)"},
-			wantTooltip: []string{"COOLDOWN (32s remaining)"},
+			name: "active with more than 2 leases truncates with +N more",
+			status: caffeine.EngineStatus{
+				State:        caffeine.StateActive,
+				ActiveLeases: 4,
+				Leases: []caffeine.LeaseInfo{
+					{SessionID: "subagent-1", State: caffeine.StateActive},
+					{SessionID: "subagent-2", State: caffeine.StateActive},
+					{SessionID: "subagent-3", State: caffeine.StateActive},
+					{SessionID: "subagent-4", State: caffeine.StateActive},
+				},
+			},
+			wantTitle:     []string{"Caffeine · Active (Sleep Locked)"},
+			wantTooltip:   []string{"AgentKit Caffeine · Active (4 session(s))", "Active: subagent-1, subagent-2 +2 more"},
+			forbidTooltip: []string{"subagent-3", "Battery", "CPU"},
 		},
 		{
-			name:        "override finite",
-			status:      caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: 2700},
-			wantTitle:   []string{"OVERRIDE (45m remaining)"},
-			wantTooltip: []string{"OVERRIDE (45m remaining)"},
+			name:          "cooldown",
+			status:        caffeine.EngineStatus{State: caffeine.StateCooldown, CooldownRemaining: 32},
+			wantTitle:     []string{"Caffeine · Cooldown (32s)"},
+			wantTooltip:   []string{"AgentKit Caffeine · Cooldown (32s)"},
+			forbidTooltip: []string{"Battery", "CPU"},
 		},
 		{
-			name:        "override indefinite",
-			status:      caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: -1},
-			wantTitle:   []string{"OVERRIDE (Indefinite)"},
-			wantTooltip: []string{"OVERRIDE (Indefinite)"},
+			name:          "override finite",
+			status:        caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: 2700},
+			wantTitle:     []string{"Caffeine · Force Awake (45m)"},
+			wantTooltip:   []string{"AgentKit Caffeine · Force Awake (45m)"},
+			forbidTooltip: []string{"Battery", "CPU"},
 		},
 		{
-			name:        "waiting approval",
-			status:      caffeine.EngineStatus{State: caffeine.StateWaitingApproval},
-			wantTitle:   []string{"WAITING APPROVAL"},
-			wantTooltip: []string{"WAITING APPROVAL"},
+			name:          "override indefinite",
+			status:        caffeine.EngineStatus{State: caffeine.StateOverride, OverrideActive: true, OverrideRemaining: -1},
+			wantTitle:     []string{"Caffeine · Force Awake (Indefinite)"},
+			wantTooltip:   []string{"AgentKit Caffeine · Force Awake (Indefinite)"},
+			forbidTooltip: []string{"Battery", "CPU"},
 		},
 		{
-			name: "offline suppresses leases hardware and breaker",
+			name:          "waiting approval",
+			status:        caffeine.EngineStatus{State: caffeine.StateWaitingApproval},
+			wantTitle:     []string{"Caffeine · Awaiting Approval"},
+			wantTooltip:   []string{"AgentKit Caffeine · Awaiting Approval"},
+			forbidTooltip: []string{"Battery", "CPU"},
+		},
+		{
+			name: "offline suppresses leases and breaker",
 			status: caffeine.EngineStatus{
 				State:  caffeine.StateActive,
 				Leases: []caffeine.LeaseInfo{{SessionID: "subagent-42", State: caffeine.StateActive}},
@@ -428,25 +504,28 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					BatteryPercent: 80,
 				},
 				CircuitBreakers: caffeine.CircuitBreakerStatus{
-					Tripped: true,
-					Reason:  "thermal limit",
+					Tripped:        true,
+					ThermalTripped: true,
+					Reason:         "thermal limit",
 				},
 			},
-			offline:     true,
-			wantTitle:   []string{"OFFLINE (Reconnecting...)"},
-			wantTooltip: []string{"OFFLINE (Reconnecting...)"},
+			offline:       true,
+			wantTitle:     []string{"Caffeine · Offline"},
+			wantTooltip:   []string{"AgentKit Caffeine · Offline"},
+			forbidTooltip: []string{"Active:", "Battery", "CPU", "Caffeine disabled"},
 		},
 		{
-			name: "circuit breaker tripped",
+			name: "battery circuit breaker tripped",
 			status: caffeine.EngineStatus{
 				State: caffeine.StateIdle,
 				CircuitBreakers: caffeine.CircuitBreakerStatus{
-					Tripped: true,
-					Reason:  "CPU temp 95C exceeded 92C",
+					Tripped:        true,
+					BatteryTripped: true,
+					Reason:         "Battery critical: 8.0% and discharging (<= 10.0% threshold)",
 				},
 			},
-			wantTitle:   []string{"IDLE (Unlocked)"},
-			wantTooltip: []string{"IDLE (Unlocked)", "WARNING: CPU temp 95C exceeded 92C"},
+			wantTitle:   []string{"Caffeine · Disabled (Safety)"},
+			wantTooltip: []string{"AgentKit Caffeine · Disabled", "Caffeine disabled: Low battery threshold reached"},
 		},
 	}
 
@@ -454,8 +533,8 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			title := FormatStatusMenuTitle(tc.status, tc.offline)
 			for _, sub := range tc.wantTitle {
-				if !strings.Contains(title, sub) {
-					t.Errorf("FormatStatusMenuTitle() = %q, want substring %q", title, sub)
+				if title != sub {
+					t.Errorf("FormatStatusMenuTitle() = %q, want %q", title, sub)
 				}
 			}
 			tooltip := FormatTooltip(tc.status, tc.offline)
@@ -464,16 +543,38 @@ func TestFormatHelpers_StatesOfflineAndBreakerWarnings(t *testing.T) {
 					t.Errorf("FormatTooltip() = %q, want substring %q", tooltip, sub)
 				}
 			}
-			if tc.offline {
-				if strings.Contains(tooltip, "Leases:") || strings.Contains(tooltip, "Battery") || strings.Contains(tooltip, "WARNING:") {
-					t.Errorf("offline tooltip should suppress leases/hardware/warning, got %q", tooltip)
+			for _, forbid := range tc.forbidTooltip {
+				if strings.Contains(tooltip, forbid) {
+					t.Errorf("FormatTooltip() = %q, must not contain %q", tooltip, forbid)
 				}
 			}
 		})
 	}
 }
 
-func TestFormatLeaseAndHardwareLines(t *testing.T) {
+func TestFormatBreakerWarningAndLeaseLine(t *testing.T) {
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{}); got != "" {
+		t.Errorf("FormatBreakerWarning(not tripped) = %q, want empty", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true, BatteryTripped: true}); got != "Low battery threshold reached" {
+		t.Errorf("BatteryTripped warning = %q", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true, ThermalTripped: true}); got != "Thermal safety limit exceeded" {
+		t.Errorf("ThermalTripped warning = %q", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true, LidTripped: true}); got != "Laptop lid closed" {
+		t.Errorf("LidTripped warning = %q", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true, CeilingTripped: true}); got != "4h safety limit reached" {
+		t.Errorf("CeilingTripped warning = %q", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true, Reason: "custom safety reason"}); got != "custom safety reason" {
+		t.Errorf("Custom reason fallback = %q", got)
+	}
+	if got := FormatBreakerWarning(caffeine.CircuitBreakerStatus{Tripped: true}); got != "Hardware safety breaker tripped" {
+		t.Errorf("Default fallback = %q", got)
+	}
+
 	if got := FormatLeaseMenuLine(caffeine.LeaseInfo{
 		SessionID: "subagent-42",
 		State:     caffeine.StateActive,
@@ -487,31 +588,6 @@ func TestFormatLeaseAndHardwareLines(t *testing.T) {
 		State:     caffeine.StateActive,
 	}); got != "  • session-1 (ACTIVE)" {
 		t.Errorf("FormatLeaseMenuLine without task = %q", got)
-	}
-
-	if got := FormatHardwareMenuLine(caffeine.HardwareMetrics{}); got != "" {
-		t.Errorf("FormatHardwareMenuLine with no sensors = %q, want empty", got)
-	}
-
-	if got := FormatHardwareMenuLine(caffeine.HardwareMetrics{
-		HasBattery:      true,
-		BatteryPercent:  92,
-		BatteryCharging: false,
-		CPUTempC:        41,
-		HasLid:          true,
-		LidClosed:       false,
-	}); got != "Hardware: Battery 92% (Discharging) · CPU 41°C · Lid Open" {
-		t.Errorf("FormatHardwareMenuLine full = %q", got)
-	}
-
-	if got := FormatHardwareMenuLine(caffeine.HardwareMetrics{
-		HasBattery:      true,
-		BatteryPercent:  100,
-		BatteryCharging: true,
-		HasLid:          true,
-		LidClosed:       true,
-	}); got != "Hardware: Battery 100% (Charging) · Lid Closed" {
-		t.Errorf("FormatHardwareMenuLine charging/lid closed = %q", got)
 	}
 }
 
@@ -610,25 +686,32 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	leasesHeader := mb.ItemByIndex(2)
 	leaseSlot0 := mb.ItemByIndex(3)
 	leaseSlot1 := mb.ItemByIndex(4)
-	hardwareItem := mb.ItemByIndex(8)
-	forceAwake := mb.ItemByIndex(9)
-	releaseItem := mb.ItemByIndex(10)
-	quitItem := mb.ItemByIndex(11)
+	leaseSlot2 := mb.ItemByIndex(5)
+	leaseSlot3 := mb.ItemByIndex(6)
+	leaseSlot4 := mb.ItemByIndex(7)
+	forceAwake := mb.ItemByIndex(8)
+	releaseItem := mb.ItemByIndex(9)
+	quitItem := mb.ItemByIndex(10)
 
-	if statusItem == nil || !statusItem.Disabled() {
-		t.Fatalf("expected disabled status header item, got %+v", statusItem)
+	if statusItem == nil || !statusItem.Disabled() || statusItem.Title() != "Caffeine · Idle" {
+		t.Fatalf("expected disabled status header item 'Caffeine · Idle', got %+v", statusItem)
 	}
 	if breakerItem == nil || !breakerItem.Disabled() || !breakerItem.IsHidden() {
 		t.Fatalf("expected hidden disabled breaker item initially, got %+v", breakerItem)
 	}
-	if leasesHeader == nil || !leasesHeader.Disabled() || leasesHeader.Title() != "Active Leases: None" {
-		t.Fatalf("expected 'Active Leases: None', got %+v", leasesHeader)
+	if leasesHeader == nil || !leasesHeader.Disabled() || !leasesHeader.IsHidden() {
+		t.Fatalf("expected hidden leases header in idle state, got %+v", leasesHeader)
 	}
-	if leaseSlot0 == nil || !leaseSlot0.IsHidden() {
-		t.Fatalf("expected hidden lease slot 0 initially, got %+v", leaseSlot0)
+	for idx, slot := range []*mockMenuItem{leaseSlot0, leaseSlot1, leaseSlot2, leaseSlot3, leaseSlot4} {
+		if slot == nil || !slot.IsHidden() {
+			t.Fatalf("expected hidden lease slot %d initially, got %+v", idx, slot)
+		}
 	}
-	if hardwareItem == nil || !hardwareItem.Disabled() || hardwareItem.IsHidden() || !strings.Contains(hardwareItem.Title(), "Battery 88% (Charging)") {
-		t.Fatalf("expected visible hardware item with telemetry, got %+v", hardwareItem)
+	if mb.FindItemByPrefix("Hardware:") != nil {
+		t.Fatal("routine hardware telemetry menu item must not exist")
+	}
+	if strings.Contains(mb.Tooltip(), "Battery") || strings.Contains(mb.Tooltip(), "CPU") {
+		t.Fatalf("tooltip must not contain routine hardware telemetry, got %q", mb.Tooltip())
 	}
 	if quitItem == nil || quitItem.Title() != "Quit" {
 		t.Fatalf("expected Quit item for owned daemon, got %+v", quitItem)
@@ -642,8 +725,9 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 		t.Fatalf("notify active: %v", err)
 	}
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.Contains(statusItem.Title(), "ACTIVE") &&
+		return statusItem.Title() == "Caffeine · Active (Sleep Locked)" &&
 			!releaseItem.Disabled() &&
+			!leasesHeader.IsHidden() &&
 			leasesHeader.Title() == "Active Leases: 1" &&
 			!leaseSlot0.IsHidden() &&
 			strings.Contains(leaseSlot0.Title(), "sess-1 (ACTIVE) — work") &&
@@ -657,8 +741,8 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	}
 	sub1h.Click()
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.Contains(statusItem.Title(), "OVERRIDE") &&
-			strings.Contains(mb.Tooltip(), "OVERRIDE")
+		return strings.HasPrefix(statusItem.Title(), "Caffeine · Force Awake (") &&
+			strings.Contains(mb.Tooltip(), "Force Awake (")
 	}, "override state after clicking 1 Hour")
 
 	// Clear active session so Release Lock returns engine cleanly to IDLE
@@ -669,9 +753,9 @@ func TestController_Run_EmbeddedDaemonLifecycle(t *testing.T) {
 	// Trigger Release Lock
 	releaseItem.Click()
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.Contains(statusItem.Title(), "IDLE") &&
+		return statusItem.Title() == "Caffeine · Idle" &&
 			releaseItem.Disabled() &&
-			leasesHeader.Title() == "Active Leases: None" &&
+			leasesHeader.IsHidden() &&
 			leaseSlot0.IsHidden()
 	}, "IDLE state after clicking Release Lock")
 
@@ -859,19 +943,18 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 		mb.ItemByIndex(6),
 		mb.ItemByIndex(7),
 	}
-	hardwareItem := mb.ItemByIndex(8)
-	forceAwake := mb.ItemByIndex(9)
-	releaseItem := mb.ItemByIndex(10)
-	quitItem := mb.ItemByIndex(11)
+	forceAwake := mb.ItemByIndex(8)
+	releaseItem := mb.ItemByIndex(9)
+	quitItem := mb.ItemByIndex(10)
 
 	if quitItem == nil || quitItem.Title() != "Quit Tray" {
 		t.Fatalf("expected 'Quit Tray' menu item when attached, got %+v", quitItem)
 	}
-	if hardwareItem == nil || !hardwareItem.IsHidden() {
-		t.Fatalf("expected hardwareItem hidden when no sensors reported, got %+v", hardwareItem)
+	if !leasesHeader.IsHidden() || !breakerItem.IsHidden() {
+		t.Fatalf("expected leases header and breaker item hidden in initial idle state")
 	}
 
-	// Push ACTIVE state with 6 leases (overflow), hardware telemetry, and tripped breaker over SSE
+	// Push ACTIVE state with 6 leases (overflow) and healthy hardware telemetry (must be omitted from menu/tooltip)
 	broadcast(caffeine.EngineStatus{
 		State:        caffeine.StateActive,
 		Inhibited:    true,
@@ -892,24 +975,21 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 			HasLid:          true,
 			LidClosed:       false,
 		},
-		CircuitBreakers: caffeine.CircuitBreakerStatus{
-			Tripped: true,
-			Reason:  "thermal ceiling reached",
-		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.Contains(statusItem.Title(), "ACTIVE") &&
+		return statusItem.Title() == "Caffeine · Active (Sleep Locked)" &&
 			!releaseItem.Disabled() &&
-			!breakerItem.IsHidden() &&
-			breakerItem.Title() == "Warning: thermal ceiling reached" &&
+			breakerItem.IsHidden() &&
+			!leasesHeader.IsHidden() &&
 			leasesHeader.Title() == "Active Leases: 6" &&
 			!leaseSlots[0].IsHidden() &&
 			!leaseSlots[3].IsHidden() &&
 			!leaseSlots[4].IsHidden() &&
-			leaseSlots[4].Title() == "  • +2 more active lease(s)" &&
-			!hardwareItem.IsHidden() &&
-			hardwareItem.Title() == "Hardware: Battery 92% (Discharging) · CPU 41°C · Lid Open"
-	}, "SSE ACTIVE update with overflow leases, hardware, and breaker warning")
+			leaseSlots[4].Title() == "  • +2 more active lease(s)"
+	}, "SSE ACTIVE update with overflow leases")
+	if strings.Contains(mb.Tooltip(), "Battery") || strings.Contains(mb.Tooltip(), "CPU") {
+		t.Fatalf("healthy tooltip must not contain hardware telemetry, got %q", mb.Tooltip())
+	}
 
 	// Verify all 4 Force Awake presets trigger expected durations
 	presets := []struct {
@@ -932,7 +1012,7 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			return len(overrideCalls) == wantCount && overrideCalls[wantCount-1] == preset.duration &&
-				strings.Contains(statusItem.Title(), "OVERRIDE") &&
+				strings.HasPrefix(statusItem.Title(), "Caffeine · Force Awake (") &&
 				breakerItem.IsHidden()
 		}, fmt.Sprintf("POST /override %s dispatched", preset.duration))
 	}
@@ -942,26 +1022,32 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 	waitUntil(t, 2*time.Second, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return cancelCalls == 1 && strings.Contains(statusItem.Title(), "IDLE")
+		return cancelCalls == 1 && statusItem.Title() == "Caffeine · Idle" && leasesHeader.IsHidden()
 	}, "POST /cancel dispatched and status returned to IDLE")
 
-	// Push active state again before disconnect to verify OFFLINE hides leases/hardware and disables Release Lock
+	// Push tripped circuit breaker state -> shows breakerItem and disables Release Lock even if Inhibited
 	broadcast(caffeine.EngineStatus{
 		State:        caffeine.StateActive,
 		Inhibited:    true,
 		ActiveLeases: 1,
 		Leases:       []caffeine.LeaseInfo{{SessionID: "sess-x", State: caffeine.StateActive}},
-		Hardware:     caffeine.HardwareMetrics{HasBattery: true, BatteryPercent: 50},
+		Hardware:     caffeine.HardwareMetrics{HasBattery: true, BatteryPercent: 8},
 		CircuitBreakers: caffeine.CircuitBreakerStatus{
-			Tripped: true,
-			Reason:  "low battery",
+			Tripped:        true,
+			BatteryTripped: true,
+			Reason:         "Battery critical",
 		},
 	})
 	waitUntil(t, 2*time.Second, func() bool {
-		return !leasesHeader.IsHidden() && !leaseSlots[0].IsHidden() && !hardwareItem.IsHidden() && !breakerItem.IsHidden() && !releaseItem.Disabled()
-	}, "active state before SSE disconnect")
+		return statusItem.Title() == "Caffeine · Disabled (Safety)" &&
+			!leasesHeader.IsHidden() &&
+			!leaseSlots[0].IsHidden() &&
+			!breakerItem.IsHidden() &&
+			breakerItem.Title() == "Warning: Caffeine disabled — Low battery threshold reached" &&
+			releaseItem.Disabled()
+	}, "breaker tripped state shows warning and disables Release Lock")
 
-	// Simulate SSE disconnect -> tray marks OFFLINE, hides leases/hardware/breaker, disables Release Lock
+	// Simulate SSE disconnect -> tray marks OFFLINE, hides leases/breaker, disables Release Lock
 	dropSSE.Store(true)
 	mu.Lock()
 	for ch := range sseClients {
@@ -971,14 +1057,13 @@ func TestController_Run_AttachedExternalDaemonLifecycle(t *testing.T) {
 	mu.Unlock()
 
 	waitUntil(t, 2*time.Second, func() bool {
-		return strings.Contains(statusItem.Title(), "OFFLINE") &&
-			strings.Contains(mb.Tooltip(), "OFFLINE") &&
+		return statusItem.Title() == "Caffeine · Offline" &&
+			strings.Contains(mb.Tooltip(), "AgentKit Caffeine · Offline") &&
 			leasesHeader.IsHidden() &&
 			leaseSlots[0].IsHidden() &&
-			hardwareItem.IsHidden() &&
 			breakerItem.IsHidden() &&
 			releaseItem.Disabled()
-	}, "OFFLINE state hides leases/hardware/breaker and disables Release Lock")
+	}, "OFFLINE state hides leases/breaker and disables Release Lock")
 
 	// Quit Tray and verify external server remains reachable (not stopped)
 	quitItem.Click()
