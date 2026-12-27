@@ -37,7 +37,7 @@ func TestLoadEmbeddedCatalogs(t *testing.T) {
 	if profCat.DefaultProfile != "carbon-flash" {
 		t.Errorf("expected default_profile 'carbon-flash' in profiles catalog, got %q", profCat.DefaultProfile)
 	}
-	for _, p := range []string{"carbon-flash", "neon-high", "argon-flash"} {
+	for _, p := range []string{"carbon-flash", "neon-high", "helium-high", "argon-flash"} {
 		if _, ok := profCat.Profiles[p]; !ok {
 			t.Errorf("expected %q in profiles catalog", p)
 		}
@@ -59,6 +59,9 @@ func TestLoadEmbeddedCatalogs(t *testing.T) {
 	}
 	if !settingsCat.AllowNonWorkspaceAccess {
 		t.Errorf("expected allowNonWorkspaceAccess true")
+	}
+	if settingsCat.Model != "Gemini Neon (High)" {
+		t.Errorf("expected model 'Gemini Neon (High)', got %q", settingsCat.Model)
 	}
 }
 
