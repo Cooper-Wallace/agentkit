@@ -107,6 +107,47 @@ func TestCLI_VaultInit(t *testing.T) {
 	}
 }
 
+func TestCLI_VaultInitAppConfig(t *testing.T) {
+	tempDir := t.TempDir()
+	vaultPath := filepath.Join(tempDir, "AppVault")
+	settingsPath := filepath.Join(tempDir, "settings.json")
+	appConfigPath := filepath.Join(tempDir, "config.json")
+
+	// Pre-populate existing App config keys
+	_ = os.WriteFile(appConfigPath, []byte(`{"userSettings":{"remoteControlEnabled":true}}`), 0600)
+
+	var stdout, stderr bytes.Buffer
+	code := runVault([]string{
+		"init",
+		"--path", vaultPath,
+		"--settings-path", settingsPath,
+		"--app-config-path", appConfigPath,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("expected code 0, got %d (stderr: %s)", code, stderr.String())
+	}
+
+	appBytes, err := os.ReadFile(appConfigPath)
+	if err != nil {
+		t.Fatalf("failed to read App config.json: %v", err)
+	}
+	appStr := string(appBytes)
+	if !strings.Contains(appStr, "read_file("+vaultPath+")") || !strings.Contains(appStr, "write_file("+vaultPath+")") {
+		t.Errorf("expected read_file and write_file grants for vaultPath in App config.json: %s", appStr)
+	}
+	if !strings.Contains(appStr, `"remoteControlEnabled": true`) {
+		t.Errorf("expected existing remoteControlEnabled key to be preserved: %s", appStr)
+	}
+
+	// Guarded failure: invalid harness
+	stdout.Reset()
+	stderr.Reset()
+	code = runVault([]string{"init", "--path", vaultPath, "--harness", "invalid-harness"}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("expected code 1 for invalid harness, got %d", code)
+	}
+}
+
 func TestCLI_VaultIngest(t *testing.T) {
 	tempDir := t.TempDir()
 	vaultPath := filepath.Join(tempDir, "IngestVault")

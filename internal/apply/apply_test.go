@@ -227,3 +227,169 @@ func TestInterpolateVar(t *testing.T) {
 		t.Errorf("expected /home/testuser/dev.db, got %s", res3)
 	}
 }
+
+func TestApplyAntigravityAppGovernance(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	settingsFile := filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+	appConfigFile := filepath.Join(geminiDir, "config", "config.json")
+
+	// Seed an existing Antigravity App config.json with custom settings & plugins
+	_ = os.MkdirAll(filepath.Dir(appConfigFile), 0755)
+	initialAppCfg := `{
+  "plugins": {
+    "gmail": { "installedFrom": { "id": "gmail" } }
+  },
+  "sidecars": {
+    "swarm/swarm_board": { "schemaVersion": 1 }
+  },
+  "userSettings": {
+    "globalPermissionGrants": {
+      "allow": ["command(my_app_tool)"],
+      "deny": ["command(sudo)"]
+    },
+    "permissionGrantsV2Migrated": true,
+    "remoteControlEnabled": true,
+    "remoteControlHostname": "test-host"
+  }
+}`
+	if err := os.WriteFile(appConfigFile, []byte(initialAppCfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Default dual harness ("antigravity") auto-detects and updates both CLI and App
+	res, err := Apply(ApplyOptions{
+		SettingsPath: settingsFile,
+		GeminiDir:    geminiDir,
+		HomeDir:      homeDir,
+		NoMCP:        true,
+		NoPlugins:    false,
+	})
+	if err != nil {
+		t.Fatalf("dual Apply failed: %v", err)
+	}
+	if res.AppConfigPath != appConfigFile {
+		t.Errorf("expected AppConfigPath=%s, got %s", appConfigFile, res.AppConfigPath)
+	}
+	if res.AppBackupPath == "" {
+		t.Errorf("expected AppBackupPath to be created")
+	}
+	if len(res.AppAddedPermissions) == 0 {
+		t.Errorf("expected AppAddedPermissions to be populated")
+	}
+
+	data, err := os.ReadFile(appConfigFile)
+	if err != nil {
+		t.Fatalf("read updated App config failed: %v", err)
+	}
+	var updated map[string]interface{}
+	if err := json.Unmarshal(data, &updated); err != nil {
+		t.Fatalf("unmarshal updated App config failed: %v", err)
+	}
+
+	us := updated["userSettings"].(map[string]interface{})
+	if us["remoteControlHostname"] != "test-host" {
+		t.Errorf("remoteControlHostname was lost: %v", us["remoteControlHostname"])
+	}
+	grants := us["globalPermissionGrants"].(map[string]interface{})
+	allowList := grants["allow"].([]interface{})
+	allowSet := make(map[string]bool)
+	for _, item := range allowList {
+		if s, ok := item.(string); ok {
+			allowSet[s] = true
+		}
+	}
+	for _, want := range []string{
+		"command(my_app_tool)",
+		"command(git status)",
+		"command(agentkit hook headroom-wrap)",
+		"read_file(" + filepath.Join(homeDir, "Documents", "AgentVault") + ")",
+		"write_file(" + filepath.Join(homeDir, "Projects", "agentkit") + ")",
+	} {
+		if !allowSet[want] {
+			t.Errorf("expected %q in App globalPermissionGrants.allow", want)
+		}
+	}
+	denyList := grants["deny"].([]interface{})
+	if len(denyList) != 1 || denyList[0] != "command(sudo)" {
+		t.Errorf("expected existing deny grant to be preserved, got %v", denyList)
+	}
+	plugins := updated["plugins"].(map[string]interface{})
+	if plugins["gmail"] == nil {
+		t.Errorf("expected existing gmail plugin entry to be preserved")
+	}
+	for _, pName := range []string{"autonomous-orchestrator", "quota-guardian", "wake-lock"} {
+		pMap, ok := plugins[pName].(map[string]interface{})
+		if !ok || pMap["enabled"] != true {
+			t.Errorf("expected standard plugin %q enabled in config.json, got %v", pName, plugins[pName])
+		}
+	}
+
+	// 2. App-only mode does not create CLI settings.json
+	appOnlyDir := filepath.Join(t.TempDir(), "home")
+	appOnlyGemini := filepath.Join(appOnlyDir, ".gemini")
+	appOnlyCLI := filepath.Join(appOnlyGemini, "antigravity-cli", "settings.json")
+	appOnlyCfg := filepath.Join(appOnlyGemini, "config", "config.json")
+
+	resApp, err := Apply(ApplyOptions{
+		Harness:   "antigravity-app",
+		GeminiDir: appOnlyGemini,
+		HomeDir:   appOnlyDir,
+		NoMCP:     true,
+		NoPlugins: true,
+	})
+	if err != nil {
+		t.Fatalf("antigravity-app Apply failed: %v", err)
+	}
+	if resApp.SettingsPath != "" {
+		t.Errorf("expected empty SettingsPath in antigravity-app mode, got %s", resApp.SettingsPath)
+	}
+	if _, err := os.Stat(appOnlyCLI); !os.IsNotExist(err) {
+		t.Errorf("CLI settings.json should not be created in antigravity-app mode")
+	}
+	if _, err := os.Stat(appOnlyCfg); err != nil {
+		t.Errorf("App config.json should be created in antigravity-app mode: %v", err)
+	}
+
+	// 3. CLI-only mode leaves App config untouched
+	cliOnlyCfg := filepath.Join(t.TempDir(), "config.json")
+	_ = os.WriteFile(cliOnlyCfg, []byte(`{"userSettings":{"untouched":true}}`), 0600)
+	_, err = Apply(ApplyOptions{
+		Harness:       "antigravity-cli",
+		SettingsPath:  filepath.Join(t.TempDir(), "settings.json"),
+		AppConfigPath: cliOnlyCfg,
+		HomeDir:       homeDir,
+		NoMCP:         true,
+		NoPlugins:     true,
+	})
+	if err != nil {
+		t.Fatalf("antigravity-cli Apply failed: %v", err)
+	}
+	rawUntouched, _ := os.ReadFile(cliOnlyCfg)
+	if !strings.Contains(string(rawUntouched), `"untouched":true`) || strings.Contains(string(rawUntouched), "globalPermissionGrants") {
+		t.Errorf("antigravity-cli mode should not modify App config: %s", string(rawUntouched))
+	}
+
+	// 4. Guarded failure: malformed App config.json is refused and never overwritten
+	malformedCfg := filepath.Join(t.TempDir(), "malformed.json")
+	_ = os.WriteFile(malformedCfg, []byte(`{invalid-json`), 0600)
+	if _, err := Apply(ApplyOptions{
+		Harness:       "antigravity-app",
+		AppConfigPath: malformedCfg,
+		HomeDir:       homeDir,
+		NoMCP:         true,
+		NoPlugins:     true,
+	}); err == nil {
+		t.Errorf("expected error when App config.json is malformed")
+	}
+	rawStillBad, _ := os.ReadFile(malformedCfg)
+	if string(rawStillBad) != `{invalid-json` {
+		t.Errorf("malformed config.json must not be overwritten")
+	}
+
+	// 5. Guarded failure: unsupported harness
+	if _, err := Apply(ApplyOptions{Harness: "not-a-harness", HomeDir: homeDir}); err == nil {
+		t.Errorf("expected error for unsupported harness")
+	}
+}

@@ -10,12 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cooper-Wallace/agentkit/internal/appconfig"
 	"github.com/Cooper-Wallace/agentkit/internal/catalog"
 )
 
 // ApplyOptions holds flags and path overrides for apply.
 type ApplyOptions struct {
+	Harness             string
 	SettingsPath        string
+	AppConfigPath       string
 	MCPPath             string
 	GeminiDir           string
 	OrchestrationPath   string
@@ -34,15 +37,19 @@ type ApplyOptions struct {
 
 // ApplyResult contains summary of changes made by Apply.
 type ApplyResult struct {
-	SettingsPath      string   `json:"settings_path"`
-	BackupPath        string   `json:"backup_path,omitempty"`
-	MCPBackupPath     string   `json:"mcp_backup_path,omitempty"`
-	AddedPermissions  []string `json:"added_permissions"`
-	AddedMCPServers   []string `json:"added_mcp_servers,omitempty"`
-	ConfiguredProfile string   `json:"configured_profile"`
-	DryRun            bool     `json:"dry_run"`
-	Success           bool     `json:"success"`
-	Messages          []string `json:"messages"`
+	Harness             string   `json:"harness"`
+	SettingsPath        string   `json:"settings_path,omitempty"`
+	AppConfigPath       string   `json:"app_config_path,omitempty"`
+	BackupPath          string   `json:"backup_path,omitempty"`
+	AppBackupPath       string   `json:"app_backup_path,omitempty"`
+	MCPBackupPath       string   `json:"mcp_backup_path,omitempty"`
+	AddedPermissions    []string `json:"added_permissions,omitempty"`
+	AppAddedPermissions []string `json:"app_added_permissions,omitempty"`
+	AddedMCPServers     []string `json:"added_mcp_servers,omitempty"`
+	ConfiguredProfile   string   `json:"configured_profile"`
+	DryRun              bool     `json:"dry_run"`
+	Success             bool     `json:"success"`
+	Messages            []string `json:"messages"`
 }
 
 var varPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
@@ -132,6 +139,11 @@ func copyDir(src, dst string) error {
 
 // Apply idempotently applies configurations to target machine.
 func Apply(opts ApplyOptions) (*ApplyResult, error) {
+	harness, err := appconfig.NormalizeHarness(opts.Harness)
+	if err != nil {
+		return nil, err
+	}
+
 	homeDir := opts.HomeDir
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -146,13 +158,27 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 
 	settingsPath := opts.SettingsPath
 	if settingsPath == "" {
-		settingsPath = filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+		settingsPath = appconfig.DefaultCLISettingsPath(geminiDir)
 	}
 
+	appConfigPath := opts.AppConfigPath
+	if appConfigPath == "" {
+		appConfigPath = appconfig.DefaultAppConfigPath(geminiDir)
+	}
+
+	targetCLI := appconfig.TargetsCLI(harness)
+	targetApp := appconfig.ShouldTargetApp(harness, appConfigPath, opts.AppConfigPath != "")
+
 	res := &ApplyResult{
-		SettingsPath: settingsPath,
-		DryRun:       opts.DryRun,
-		Messages:     []string{},
+		Harness:  harness,
+		DryRun:   opts.DryRun,
+		Messages: []string{},
+	}
+	if targetCLI {
+		res.SettingsPath = settingsPath
+	}
+	if targetApp {
+		res.AppConfigPath = appConfigPath
 	}
 
 	// 1. Load catalogs
@@ -161,6 +187,25 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		return nil, fmt.Errorf("load permissions catalog: %w", err)
 	}
 	standardPermissions := catalog.GetFlatStandardPermissions(permCat, homeDir)
+	standardWorkspaces := appconfig.StandardWorkspaces(homeDir)
+
+	allStandardPermissions := make([]string, 0, len(standardPermissions)+len(standardWorkspaces)*2)
+	allPermSeen := make(map[string]bool)
+	for _, p := range standardPermissions {
+		if !allPermSeen[p] {
+			allPermSeen[p] = true
+			allStandardPermissions = append(allStandardPermissions, p)
+		}
+	}
+	for _, ws := range standardWorkspaces {
+		for _, op := range []string{"read_file", "write_file"} {
+			perm := fmt.Sprintf("%s(%s)", op, ws)
+			if !allPermSeen[perm] {
+				allPermSeen[perm] = true
+				allStandardPermissions = append(allStandardPermissions, perm)
+			}
+		}
+	}
 
 	settingsDefaults, _ := catalog.LoadEmbeddedSettingsDefaults()
 	profilesCat, _ := catalog.LoadEmbeddedProfiles()
@@ -181,141 +226,156 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		}
 	}
 
-	// 2. Load existing settings or initialize from defaults
-	existingSettings := make(map[string]interface{})
-	settingsExists := false
-	if data, err := os.ReadFile(settingsPath); err == nil {
-		if err := json.Unmarshal(data, &existingSettings); err == nil {
-			settingsExists = true
-		}
-	}
-
-	if settingsDefaults != nil {
-		if _, ok := existingSettings["allowNonWorkspaceAccess"]; !ok {
-			existingSettings["allowNonWorkspaceAccess"] = settingsDefaults.AllowNonWorkspaceAccess
-		}
-		if _, ok := existingSettings["colorScheme"]; !ok {
-			existingSettings["colorScheme"] = settingsDefaults.ColorScheme
-		}
-		if _, ok := existingSettings["model"]; !ok {
-			existingSettings["model"] = settingsDefaults.Model
-		}
-	}
-
-	// Permissions map
-	permMap, ok := existingSettings["permissions"].(map[string]interface{})
-	if !ok {
-		permMap = make(map[string]interface{})
-		existingSettings["permissions"] = permMap
-	}
-
-	currentAllowList, ok := permMap["allow"].([]interface{})
-	if !ok {
-		currentAllowList = []interface{}{}
-	}
-
-	currentAllowSet := make(map[string]bool)
-	var mergedAllow []string
-	for _, item := range currentAllowList {
-		if s, ok := item.(string); ok {
-			if !currentAllowSet[s] {
-				currentAllowSet[s] = true
-				mergedAllow = append(mergedAllow, s)
+	// 2. Antigravity CLI settings.json (when harness includes CLI)
+	if targetCLI {
+		existingSettings := make(map[string]interface{})
+		settingsExists := false
+		if data, err := os.ReadFile(settingsPath); err == nil {
+			if err := json.Unmarshal(data, &existingSettings); err == nil {
+				settingsExists = true
 			}
 		}
-	}
 
-	for _, p := range standardPermissions {
-		if !currentAllowSet[p] {
-			mergedAllow = append(mergedAllow, p)
-			res.AddedPermissions = append(res.AddedPermissions, p)
-			currentAllowSet[p] = true
+		if settingsDefaults != nil {
+			if _, ok := existingSettings["allowNonWorkspaceAccess"]; !ok {
+				existingSettings["allowNonWorkspaceAccess"] = settingsDefaults.AllowNonWorkspaceAccess
+			}
+			if _, ok := existingSettings["colorScheme"]; !ok {
+				existingSettings["colorScheme"] = settingsDefaults.ColorScheme
+			}
+			if _, ok := existingSettings["model"]; !ok {
+				existingSettings["model"] = settingsDefaults.Model
+			}
 		}
-	}
 
-	// Trusted workspaces
-	var currentWorkspaces []string
-	if wsList, ok := existingSettings["trustedWorkspaces"].([]interface{}); ok {
-		for _, item := range wsList {
+		// Permissions map
+		permMap, ok := existingSettings["permissions"].(map[string]interface{})
+		if !ok {
+			permMap = make(map[string]interface{})
+			existingSettings["permissions"] = permMap
+		}
+
+		currentAllowList, ok := permMap["allow"].([]interface{})
+		if !ok {
+			currentAllowList = []interface{}{}
+		}
+
+		currentAllowSet := make(map[string]bool)
+		var mergedAllow []string
+		for _, item := range currentAllowList {
 			if s, ok := item.(string); ok {
-				currentWorkspaces = append(currentWorkspaces, s)
+				if !currentAllowSet[s] {
+					currentAllowSet[s] = true
+					mergedAllow = append(mergedAllow, s)
+				}
 			}
 		}
-	}
 
-	standardWorkspaces := []string{
-		filepath.Join(homeDir, "Documents", "AgentVault"),
-		filepath.Join(homeDir, "AgentVault"),
-		filepath.Join(homeDir, "Projects", "agentkit"),
-		filepath.Join(homeDir, "Projects", "repokit"),
-	}
-	for _, envVar := range []string{"AGENTKIT_VAULT_PATH", "AGENTKIT_AGENTVAULT_PATH"} {
-		if val := os.Getenv(envVar); val != "" {
-			standardWorkspaces = append(standardWorkspaces, val)
-		}
-	}
-
-	seenWS := make(map[string]bool)
-	var dedupedWS []string
-	for _, ws := range currentWorkspaces {
-		if !seenWS[ws] {
-			seenWS[ws] = true
-			dedupedWS = append(dedupedWS, ws)
-		}
-	}
-	for _, ws := range standardWorkspaces {
-		if !seenWS[ws] {
-			seenWS[ws] = true
-			dedupedWS = append(dedupedWS, ws)
-		}
-	}
-	existingSettings["trustedWorkspaces"] = dedupedWS
-
-	// Native file access permissions for standard workspaces
-	for _, ws := range standardWorkspaces {
-		for _, op := range []string{"read_file", "write_file"} {
-			perm := fmt.Sprintf("%s(%s)", op, ws)
-			if !currentAllowSet[perm] {
-				mergedAllow = append(mergedAllow, perm)
-				res.AddedPermissions = append(res.AddedPermissions, perm)
-				currentAllowSet[perm] = true
+		for _, p := range allStandardPermissions {
+			if !currentAllowSet[p] {
+				mergedAllow = append(mergedAllow, p)
+				res.AddedPermissions = append(res.AddedPermissions, p)
+				currentAllowSet[p] = true
 			}
 		}
-	}
-	permMap["allow"] = mergedAllow
 
-	// Profile recording in settings
-	existingSettings["orchestrationProfile"] = modelProfile
-	existingSettings["orchestration"] = map[string]interface{}{
-		"profile":      modelProfile,
-		"description":  profInfo.Description,
-		"root_model":   profInfo.RootModel,
-		"worker_model": profInfo.WorkerModel,
-		"root_slug":    profInfo.RootSlug,
+		// Trusted workspaces
+		var currentWorkspaces []string
+		if wsList, ok := existingSettings["trustedWorkspaces"].([]interface{}); ok {
+			for _, item := range wsList {
+				if s, ok := item.(string); ok {
+					currentWorkspaces = append(currentWorkspaces, s)
+				}
+			}
+		}
+
+		seenWS := make(map[string]bool)
+		var dedupedWS []string
+		for _, ws := range currentWorkspaces {
+			if !seenWS[ws] {
+				seenWS[ws] = true
+				dedupedWS = append(dedupedWS, ws)
+			}
+		}
+		for _, ws := range standardWorkspaces {
+			if !seenWS[ws] {
+				seenWS[ws] = true
+				dedupedWS = append(dedupedWS, ws)
+			}
+		}
+		existingSettings["trustedWorkspaces"] = dedupedWS
+		permMap["allow"] = mergedAllow
+
+		// Profile recording in settings
+		existingSettings["orchestrationProfile"] = modelProfile
+		existingSettings["orchestration"] = map[string]interface{}{
+			"profile":      modelProfile,
+			"description":  profInfo.Description,
+			"root_model":   profInfo.RootModel,
+			"worker_model": profInfo.WorkerModel,
+			"root_slug":    profInfo.RootSlug,
+		}
+
+		// 3. Backup & write settings.json
+		if !opts.DryRun {
+			if settingsExists && !opts.NoBackup {
+				ts := time.Now().Format("20060102_150405")
+				backup := fmt.Sprintf("%s.bak.%s", settingsPath, ts)
+				_ = copyFile(settingsPath, backup)
+				res.BackupPath = backup
+				res.Messages = append(res.Messages, fmt.Sprintf("Created backup: %s", backup))
+			}
+			if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+				return nil, fmt.Errorf("mkdir settings dir: %w", err)
+			}
+			data, err := json.MarshalIndent(existingSettings, "", "  ")
+			if err != nil {
+				return nil, fmt.Errorf("marshal settings: %w", err)
+			}
+			if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+				return nil, fmt.Errorf("write settings file: %w", err)
+			}
+			res.Messages = append(res.Messages, fmt.Sprintf("Updated %s", settingsPath))
+		} else {
+			res.Messages = append(res.Messages, "[DRY-RUN] Skipped writing settings.json updates.")
+		}
 	}
 
-	// 3. Backup & write settings.json
-	if !opts.DryRun {
-		if settingsExists && !opts.NoBackup {
-			ts := time.Now().Format("20060102_150405")
-			backup := fmt.Sprintf("%s.bak.%s", settingsPath, ts)
-			_ = copyFile(settingsPath, backup)
-			res.BackupPath = backup
-			res.Messages = append(res.Messages, fmt.Sprintf("Created backup: %s", backup))
-		}
-		if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
-			return nil, fmt.Errorf("mkdir settings dir: %w", err)
-		}
-		data, err := json.MarshalIndent(existingSettings, "", "  ")
+	// 3b. Antigravity App config.json (when harness includes App and config exists or is explicitly targeted)
+	if targetApp {
+		appCfg, appExists, err := appconfig.ReadConfig(appConfigPath)
 		if err != nil {
-			return nil, fmt.Errorf("marshal settings: %w", err)
+			return nil, err
 		}
-		if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-			return nil, fmt.Errorf("write settings file: %w", err)
+		if appCfg == nil {
+			appCfg = make(map[string]interface{})
 		}
-		res.Messages = append(res.Messages, fmt.Sprintf("Updated %s", settingsPath))
-	} else {
-		res.Messages = append(res.Messages, "[DRY-RUN] Skipped writing settings.json updates.")
+
+		var enablePlugins []string
+		if !opts.NoPlugins {
+			enablePlugins = appconfig.StandardPlugins
+		}
+
+		addedAppPerms, _ := appconfig.MergeGovernance(appCfg, appconfig.MergeGovernanceOptions{
+			Permissions:   allStandardPermissions,
+			EnablePlugins: enablePlugins,
+			ApplyDefaults: true,
+		})
+		res.AppAddedPermissions = addedAppPerms
+
+		if !opts.DryRun {
+			backupPath, err := appconfig.WriteConfig(appConfigPath, appCfg, appExists, !opts.NoBackup)
+			if err != nil {
+				return nil, err
+			}
+			if backupPath != "" {
+				res.AppBackupPath = backupPath
+				res.Messages = append(res.Messages, fmt.Sprintf("Created App config backup: %s", backupPath))
+			}
+			res.Messages = append(res.Messages, fmt.Sprintf("Updated Antigravity App config: %s (%d permissions added)", appConfigPath, len(addedAppPerms)))
+		} else {
+			res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped writing Antigravity App config updates (%s, %d permissions would be added).", appConfigPath, len(addedAppPerms)))
+		}
 	}
 
 	// 4. Orchestration JSON record
@@ -354,24 +414,35 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 	}
 
 	if directivesSrc != "" {
+		if resolved, err := filepath.EvalSymlinks(directivesSrc); err == nil {
+			directivesSrc = resolved
+		}
 		targetAgents := filepath.Join(geminiDir, "AGENTS.md")
 		targetGemini := filepath.Join(geminiDir, "GEMINI.md")
 		if !opts.DryRun {
 			_ = os.MkdirAll(geminiDir, 0755)
-			_ = os.Remove(targetAgents)
-			_ = os.Symlink(directivesSrc, targetAgents)
-			_ = os.Remove(targetGemini)
-			_ = os.Symlink(directivesSrc, targetGemini)
-			res.Messages = append(res.Messages, fmt.Sprintf("Linked global directives: %s -> %s", targetAgents, directivesSrc))
-			res.Messages = append(res.Messages, fmt.Sprintf("Linked global directives: %s -> %s", targetGemini, directivesSrc))
+			if filepath.Clean(directivesSrc) != filepath.Clean(targetAgents) {
+				_ = os.Remove(targetAgents)
+				_ = os.Symlink(directivesSrc, targetAgents)
+				res.Messages = append(res.Messages, fmt.Sprintf("Linked global directives: %s -> %s", targetAgents, directivesSrc))
+			}
+			if filepath.Clean(directivesSrc) != filepath.Clean(targetGemini) {
+				_ = os.Remove(targetGemini)
+				_ = os.Symlink(directivesSrc, targetGemini)
+				res.Messages = append(res.Messages, fmt.Sprintf("Linked global directives: %s -> %s", targetGemini, directivesSrc))
+			}
 
 			if opts.LinkHome {
 				homeAgents := filepath.Join(homeDir, "AGENTS.md")
 				homeGemini := filepath.Join(homeDir, "GEMINI.md")
-				_ = os.Remove(homeAgents)
-				_ = os.Symlink(directivesSrc, homeAgents)
-				_ = os.Remove(homeGemini)
-				_ = os.Symlink(directivesSrc, homeGemini)
+				if filepath.Clean(directivesSrc) != filepath.Clean(homeAgents) {
+					_ = os.Remove(homeAgents)
+					_ = os.Symlink(directivesSrc, homeAgents)
+				}
+				if filepath.Clean(directivesSrc) != filepath.Clean(homeGemini) {
+					_ = os.Remove(homeGemini)
+					_ = os.Symlink(directivesSrc, homeGemini)
+				}
 			}
 		} else {
 			res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped symlinking directives in %s -> %s", geminiDir, directivesSrc))

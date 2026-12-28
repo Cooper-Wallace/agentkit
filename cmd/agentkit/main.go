@@ -27,15 +27,15 @@ Usage:
 Commands:
   audit [options]
       Audit machine compliance against standardized agent directives, permissions, and tools.
-      Options: --fix, --json, --harness <name>, --settings-path <path>, --project-dir <dir>
+      Options: --fix, --json, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>, --project-dir <dir>
 
   apply [options]
       Idempotently apply permissions, global directives, MCP servers, and orchestration profiles.
-      Options: --dry-run, --harness <name>, --profile <name>, --settings-path <path>
+      Options: --dry-run, --harness <antigravity|antigravity-cli|antigravity-app>, --profile <name>, --settings-path <path>, --app-config-path <path>
 
   diff [options]
       Diff local configuration against repository standard baselines.
-      Options: --json, --harness <name>, --settings-path <path>
+      Options: --json, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>
 
   profile [show|switch <name>]
       Inspect or switch the active multi-model cognitive orchestration profile.
@@ -50,7 +50,7 @@ Commands:
 
   snapshot [options]
       Export or display unmanaged local permissions and MCP servers.
-      Options: --output <dir>, --json, --settings-path <path>
+      Options: --output <dir>, --json, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>
 
   caffeine <command> [options]
       Manage ambient sleep inhibition, multi-agent lease arbitration, and HUD telemetry.
@@ -165,6 +165,16 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 				i++
 				opts.SettingsPath = args[i]
 			}
+		case "--app-config-path":
+			if i+1 < len(args) {
+				i++
+				opts.AppConfigPath = args[i]
+			}
+		case "--mcp-path":
+			if i+1 < len(args) {
+				i++
+				opts.MCPPath = args[i]
+			}
 		case "--project-dir":
 			if i+1 < len(args) {
 				i++
@@ -173,13 +183,19 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 		case "--harness":
 			if i+1 < len(args) {
 				i++
-				// Currently harness adapter defaults to antigravity
+				opts.Harness = args[i]
 			}
 		default:
 			if strings.HasPrefix(arg, "--settings-path=") {
 				opts.SettingsPath = strings.TrimPrefix(arg, "--settings-path=")
+			} else if strings.HasPrefix(arg, "--app-config-path=") {
+				opts.AppConfigPath = strings.TrimPrefix(arg, "--app-config-path=")
+			} else if strings.HasPrefix(arg, "--mcp-path=") {
+				opts.MCPPath = strings.TrimPrefix(arg, "--mcp-path=")
 			} else if strings.HasPrefix(arg, "--project-dir=") {
 				opts.ProjectDir = strings.TrimPrefix(arg, "--project-dir=")
+			} else if strings.HasPrefix(arg, "--harness=") {
+				opts.Harness = strings.TrimPrefix(arg, "--harness=")
 			}
 		}
 	}
@@ -232,9 +248,15 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 				i++
 				opts.SettingsPath = args[i]
 			}
+		case "--app-config-path":
+			if i+1 < len(args) {
+				i++
+				opts.AppConfigPath = args[i]
+			}
 		case "--harness":
 			if i+1 < len(args) {
 				i++
+				opts.Harness = args[i]
 			}
 		default:
 			if strings.HasPrefix(arg, "--profile=") {
@@ -243,6 +265,10 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 				opts.ModelProfile = strings.TrimPrefix(arg, "--model-profile=")
 			} else if strings.HasPrefix(arg, "--settings-path=") {
 				opts.SettingsPath = strings.TrimPrefix(arg, "--settings-path=")
+			} else if strings.HasPrefix(arg, "--app-config-path=") {
+				opts.AppConfigPath = strings.TrimPrefix(arg, "--app-config-path=")
+			} else if strings.HasPrefix(arg, "--harness=") {
+				opts.Harness = strings.TrimPrefix(arg, "--harness=")
 			}
 		}
 	}
@@ -280,6 +306,11 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 				i++
 				opts.SettingsPath = args[i]
 			}
+		case "--app-config-path":
+			if i+1 < len(args) {
+				i++
+				opts.AppConfigPath = args[i]
+			}
 		case "--mcp-path":
 			if i+1 < len(args) {
 				i++
@@ -288,12 +319,17 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		case "--harness":
 			if i+1 < len(args) {
 				i++
+				opts.Harness = args[i]
 			}
 		default:
 			if strings.HasPrefix(arg, "--settings-path=") {
 				opts.SettingsPath = strings.TrimPrefix(arg, "--settings-path=")
+			} else if strings.HasPrefix(arg, "--app-config-path=") {
+				opts.AppConfigPath = strings.TrimPrefix(arg, "--app-config-path=")
 			} else if strings.HasPrefix(arg, "--mcp-path=") {
 				opts.MCPPath = strings.TrimPrefix(arg, "--mcp-path=")
+			} else if strings.HasPrefix(arg, "--harness=") {
+				opts.Harness = strings.TrimPrefix(arg, "--harness=")
 			}
 		}
 	}
@@ -551,6 +587,8 @@ func runTemplate(args []string, stdout, stderr io.Writer) int {
 func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	var outputDir string
 	var settingsPath string
+	var appConfigPath string
+	var harness string
 	asJSON := false
 
 	for i := 0; i < len(args); i++ {
@@ -568,17 +606,33 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 				i++
 				settingsPath = args[i]
 			}
+		case "--app-config-path":
+			if i+1 < len(args) {
+				i++
+				appConfigPath = args[i]
+			}
+		case "--harness":
+			if i+1 < len(args) {
+				i++
+				harness = args[i]
+			}
 		default:
 			if strings.HasPrefix(arg, "--output=") {
 				outputDir = strings.TrimPrefix(arg, "--output=")
 			} else if strings.HasPrefix(arg, "--settings-path=") {
 				settingsPath = strings.TrimPrefix(arg, "--settings-path=")
+			} else if strings.HasPrefix(arg, "--app-config-path=") {
+				appConfigPath = strings.TrimPrefix(arg, "--app-config-path=")
+			} else if strings.HasPrefix(arg, "--harness=") {
+				harness = strings.TrimPrefix(arg, "--harness=")
 			}
 		}
 	}
 
 	dRes, err := diff.Diff(diff.DiffOptions{
-		SettingsPath: settingsPath,
+		Harness:       harness,
+		SettingsPath:  settingsPath,
+		AppConfigPath: appConfigPath,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "Snapshot error: %v\n", err)
@@ -588,6 +642,9 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	snapshotData := map[string]interface{}{
 		"unmanaged_permissions": dRes.CustomPermissions,
 		"unmanaged_mcp_servers": dRes.CustomMCPServers,
+	}
+	if dRes.AppConfigPath != "" {
+		snapshotData["unmanaged_app_permissions"] = dRes.AppCustomPermissions
 	}
 
 	if asJSON {
@@ -615,6 +672,16 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  Found %d unmanaged permissions:\n", len(dRes.CustomPermissions))
 		for _, p := range dRes.CustomPermissions {
 			fmt.Fprintf(stdout, "    • %s\n", p)
+		}
+	}
+	if dRes.AppConfigPath != "" {
+		if len(dRes.AppCustomPermissions) == 0 {
+			fmt.Fprintln(stdout, "  No unmanaged App permissions found.")
+		} else {
+			fmt.Fprintf(stdout, "  Found %d unmanaged App permissions:\n", len(dRes.AppCustomPermissions))
+			for _, p := range dRes.AppCustomPermissions {
+				fmt.Fprintf(stdout, "    • %s\n", p)
+			}
 		}
 	}
 	if len(dRes.CustomMCPServers) == 0 {

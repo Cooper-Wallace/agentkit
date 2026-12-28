@@ -286,3 +286,99 @@ func TestAuditProjectDirectives(t *testing.T) {
 		t.Errorf("expected fail & Passed=false, got %+v", last)
 	}
 }
+
+func TestAuditAntigravityAppGovernance(t *testing.T) {
+	origPath, baseOpts := setupStandardEnvironment(t)
+	defer os.Setenv("PATH", origPath)
+
+	appConfigPath := filepath.Join(baseOpts.GeminiDir, "config", "config.json")
+
+	// Seed an initial App config with missing permissions
+	if err := os.WriteFile(appConfigPath, []byte(`{"userSettings":{"permissionGrantsV2Migrated":true}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Dual audit auto-detects config.json -> 19 checks (14 CLI/shared + 5 App), initially non-compliant
+	res, err := Run(baseOpts)
+	if err != nil {
+		t.Fatalf("dual Audit Run failed: %v", err)
+	}
+	if res.TotalChecks != 19 {
+		t.Errorf("expected 19 checks in dual mode, got %d", res.TotalChecks)
+	}
+	if res.Compliant {
+		t.Errorf("expected dual audit to fail before applying App permissions")
+	}
+	if res.AppConfigPath != appConfigPath {
+		t.Errorf("expected AppConfigPath=%s, got %s", appConfigPath, res.AppConfigPath)
+	}
+
+	// 2. CLI-only override ignores App config.json -> 14 checks, 100% compliant
+	cliOpts := baseOpts
+	cliOpts.Harness = "antigravity-cli"
+	cliRes, err := Run(cliOpts)
+	if err != nil {
+		t.Fatalf("antigravity-cli Audit Run failed: %v", err)
+	}
+	if cliRes.TotalChecks != 14 || !cliRes.Compliant {
+		t.Errorf("expected 14 compliant checks in antigravity-cli mode, got %d/%d", cliRes.PassedChecks, cliRes.TotalChecks)
+	}
+
+	// 3. Audit --fix remediates App config.json -> 19/19 compliant
+	fixOpts := baseOpts
+	fixOpts.Fix = true
+	fixedRes, err := Run(fixOpts)
+	if err != nil {
+		t.Fatalf("dual Audit --fix failed: %v", err)
+	}
+	if !fixedRes.Compliant || fixedRes.TotalChecks != 19 {
+		t.Errorf("expected 19/19 compliant after --fix, got %d/%d", fixedRes.PassedChecks, fixedRes.TotalChecks)
+		for _, c := range fixedRes.Checks {
+			if !c.Passed {
+				t.Logf("Failed check: %s (%s)", c.Name, c.Message)
+			}
+		}
+	}
+	formatted := FormatAudit(fixedRes)
+	if !strings.Contains(formatted, "Target App Config:") {
+		t.Errorf("expected Target App Config line in FormatAudit output: %s", formatted)
+	}
+
+	// 4. App-only audit passes without CLI-only checks
+	appOnlyOpts := baseOpts
+	appOnlyOpts.Harness = "antigravity-app"
+	appRes, err := Run(appOnlyOpts)
+	if err != nil {
+		t.Fatalf("antigravity-app Audit Run failed: %v", err)
+	}
+	if !appRes.Compliant {
+		t.Errorf("expected antigravity-app audit compliant, got %d/%d", appRes.PassedChecks, appRes.TotalChecks)
+	}
+	if appRes.SettingsPath != "" {
+		t.Errorf("expected empty SettingsPath in antigravity-app audit, got %s", appRes.SettingsPath)
+	}
+
+	// 5. Guarded failure: disabled terminal sandbox & disabled plugin fail App audit
+	data, _ := os.ReadFile(appConfigPath)
+	var cfg map[string]interface{}
+	_ = json.Unmarshal(data, &cfg)
+	cfg["userSettings"].(map[string]interface{})["enableTerminalSandbox"] = false
+	cfg["plugins"].(map[string]interface{})["quota-guardian"].(map[string]interface{})["enabled"] = false
+	updated, _ := json.MarshalIndent(cfg, "", "  ")
+	_ = os.WriteFile(appConfigPath, updated, 0600)
+
+	degradedRes, err := Run(appOnlyOpts)
+	if err != nil {
+		t.Fatalf("degraded antigravity-app Audit Run failed: %v", err)
+	}
+	if degradedRes.Compliant {
+		t.Errorf("expected non-compliant when sandbox and plugin are disabled")
+	}
+
+	// 6. Guarded failure: unsupported harness returns error
+	badHarness := baseOpts
+	badHarness.Harness = "bogus"
+	if _, err := Run(badHarness); err == nil {
+		t.Errorf("expected error for unsupported harness")
+	}
+}

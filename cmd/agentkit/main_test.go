@@ -438,3 +438,60 @@ func TestCLIHook(t *testing.T) {
 		t.Errorf("expected exit 1 for unknown hook subcommand, got %d", code)
 	}
 }
+
+func TestCLIAntigravityAppFlags(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("HOME", tempDir)
+	appConfigPath := filepath.Join(tempDir, ".gemini", "config", "config.json")
+
+	var stdout, stderr bytes.Buffer
+
+	// 1. apply --harness antigravity-app
+	code := run([]string{
+		"apply",
+		"--harness", "antigravity-app",
+		"--app-config-path=" + appConfigPath,
+		"--no-mcp",
+		"--no-plugins",
+	}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "Updated Antigravity App config") {
+		t.Fatalf("apply antigravity-app failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// 2. diff --harness antigravity-app --json
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{
+		"diff",
+		"--harness=antigravity-app",
+		"--app-config-path", appConfigPath,
+		"--no-mcp",
+		"--json",
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("diff antigravity-app failed: code=%d err=%s", code, stderr.String())
+	}
+
+	// 3. snapshot --harness antigravity-app --json
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{
+		"snapshot",
+		"--harness", "antigravity-app",
+		"--app-config-path=" + appConfigPath,
+		"--json",
+	}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "unmanaged_app_permissions") {
+		t.Fatalf("snapshot antigravity-app failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// 4. Guarded failure: invalid harness rejected across audit/apply/diff
+	for _, sub := range []string{"audit", "apply", "diff"} {
+		stdout.Reset()
+		stderr.Reset()
+		code = run([]string{sub, "--harness", "not-supported"}, &stdout, &stderr)
+		if code != 1 {
+			t.Errorf("expected exit 1 for %s --harness not-supported, got %d", sub, code)
+		}
+	}
+}
