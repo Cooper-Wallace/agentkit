@@ -19,6 +19,7 @@ import (
 	"github.com/Cooper-Wallace/agentkit/internal/autostart"
 	"github.com/Cooper-Wallace/agentkit/internal/caffeine"
 	"github.com/Cooper-Wallace/agentkit/internal/server"
+	"github.com/Cooper-Wallace/agentkit/internal/tray"
 )
 
 // RunCaffeine executes the caffeine, wake, or sleep command line workflows.
@@ -77,7 +78,7 @@ func RunCaffeine(command string, args []string, writers ...io.Writer) int {
 	case "help", "-h", "--help":
 		printCaffeineHelp(stdout)
 		return 0
-	case "status", "daemon", "notify", "override", "cancel", "autostart", "log", "watch":
+	case "status", "daemon", "tray", "notify", "override", "cancel", "autostart", "log", "watch":
 		return executeCaffeineSubcommand(subcmd, subArgs, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "Unknown caffeine subcommand: %s\n", subcmd)
@@ -100,6 +101,9 @@ Commands:
   daemon [--port <port>] [--foreground]
       Start the loopback HTTP and SSE caffeine server (default 127.0.0.1:18820).
 
+  tray [--port <port>]
+      Launch the system tray indicator (attaches to running daemon or starts an embedded one).
+
   notify --state <active|idle|waiting_approval> [--session-id <id>] [--port <port>]
       Notify engine of an agent execution state transition.
 
@@ -109,7 +113,7 @@ Commands:
   cancel [--port <port>]
       Cancel active anti-flapping cooldown or manual override.
 
-  autostart <--enable|--disable|--status>
+  autostart <--enable|--disable|--status> [--daemon-only]
       Manage user desktop session autostart configuration.
 
   log [--json] [--limit <n>] [--port <port>]
@@ -142,6 +146,8 @@ func executeCaffeineSubcommand(subcmd string, args []string, stdout, stderr io.W
 		return runCaffeineStatus(args, port, stdout, stderr)
 	case "daemon":
 		return runCaffeineDaemon(args, port, stdout, stderr)
+	case "tray":
+		return runCaffeineTray(args, port, stdout, stderr)
 	case "notify":
 		return runCaffeineNotify(args, port, stdout, stderr)
 	case "override":
@@ -291,6 +297,30 @@ func runCaffeineDaemon(args []string, port int, stdout, stderr io.Writer) int {
 	_ = srv.Stop(ctx)
 
 	fmt.Fprintln(stdout, "Caffeine daemon stopped cleanly.")
+	return 0
+}
+
+func runCaffeineTray(args []string, port int, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "-h" || a == "--help" || a == "help" {
+			fmt.Fprintln(stdout, "Usage: agentkit caffeine tray [--port <port>]\n\nLaunch the AgentKit Caffeine system tray indicator.\nAttaches to a running daemon on the configured port, or starts an embedded daemon automatically.")
+			return 0
+		}
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	ctrl := tray.NewController(tray.Config{
+		Host:      "127.0.0.1",
+		Port:      port,
+		LogWriter: stdout,
+	})
+	if err := ctrl.Run(ctx); err != nil {
+		fmt.Fprintf(stderr, "Failed to run caffeine system tray: %v\n", err)
+		return 1
+	}
+
 	return 0
 }
 
@@ -460,16 +490,19 @@ func runCaffeineCancel(args []string, port int, stdout, stderr io.Writer) int {
 
 func runCaffeineAutostart(args []string, stdout, stderr io.Writer) int {
 	action := "--status"
+	daemonOnly := false
 	for _, a := range args {
 		if a == "--enable" || a == "--disable" || a == "--status" {
 			action = a
+		} else if a == "--daemon-only" {
+			daemonOnly = true
 		} else if strings.HasPrefix(a, "-") {
-			fmt.Fprintf(stderr, "Unknown autostart flag: %s. Use --enable, --disable, or --status.\n", a)
+			fmt.Fprintf(stderr, "Unknown autostart flag: %s. Use --enable, --disable, --status, or --daemon-only.\n", a)
 			return 1
 		}
 	}
 
-	mgr := autostart.NewManager(autostart.Options{})
+	mgr := autostart.NewManager(autostart.Options{DaemonOnly: daemonOnly})
 
 	switch action {
 	case "--enable":

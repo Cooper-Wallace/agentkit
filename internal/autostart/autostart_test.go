@@ -33,13 +33,16 @@ func TestAutostart_Lifecycle(t *testing.T) {
 		t.Fatalf("expected enabled=true after enable")
 	}
 
-	// Check file content
+	// Check file content (default must be caffeine tray)
 	content, err := os.ReadFile(st.Path)
 	if err != nil {
 		t.Fatalf("read autostart file error: %v", err)
 	}
-	if !strings.Contains(string(content), "/usr/local/bin/agentkit caffeine daemon") {
-		t.Fatalf("unexpected autostart content: %s", string(content))
+	if !strings.Contains(string(content), "Exec=/usr/local/bin/agentkit caffeine tray") {
+		t.Fatalf("expected Exec=... caffeine tray, got: %s", string(content))
+	}
+	if !strings.Contains(string(content), "Comment=System tray and sleep inhibition power guard for AI agent workflows") {
+		t.Fatalf("expected updated tray Comment, got: %s", string(content))
 	}
 
 	// 3. Status must now report enabled=true
@@ -120,8 +123,8 @@ func TestAutostart_WindowsMode(t *testing.T) {
 	}
 
 	content, _ := os.ReadFile(st.Path)
-	if !strings.Contains(string(content), "agentkit.exe") {
-		t.Fatalf("expected agentkit.exe in batch file, got %s", string(content))
+	if !strings.Contains(string(content), "agentkit.exe\" caffeine tray") {
+		t.Fatalf("expected agentkit.exe caffeine tray in batch file, got %s", string(content))
 	}
 
 	// Default windows path without baseDir
@@ -140,6 +143,48 @@ func TestAutostart_WindowsMode(t *testing.T) {
 	}
 }
 
+func TestAutostart_DaemonOnly(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Linux DaemonOnly: true
+	mgrLinux := NewManager(Options{
+		BaseDir:      tmpDir,
+		AgentkitPath: "/usr/local/bin/agentkit",
+		OS:           "linux",
+		DaemonOnly:   true,
+	})
+	st, err := mgrLinux.Enable()
+	if err != nil {
+		t.Fatalf("enable linux daemon-only error: %v", err)
+	}
+	content, err := os.ReadFile(st.Path)
+	if err != nil {
+		t.Fatalf("read linux autostart file error: %v", err)
+	}
+	if !strings.Contains(string(content), "Exec=/usr/local/bin/agentkit caffeine daemon") {
+		t.Fatalf("expected Exec=... caffeine daemon, got: %s", string(content))
+	}
+
+	// Windows DaemonOnly: true
+	mgrWin := NewManager(Options{
+		BaseDir:      tmpDir,
+		AgentkitPath: "C:\\bin\\agentkit.exe",
+		OS:           "windows",
+		DaemonOnly:   true,
+	})
+	stWin, err := mgrWin.Enable()
+	if err != nil {
+		t.Fatalf("enable windows daemon-only error: %v", err)
+	}
+	contentWin, err := os.ReadFile(stWin.Path)
+	if err != nil {
+		t.Fatalf("read windows autostart file error: %v", err)
+	}
+	if !strings.Contains(string(contentWin), "agentkit.exe\" caffeine daemon") {
+		t.Fatalf("expected agentkit.exe caffeine daemon, got: %s", string(contentWin))
+	}
+}
+
 func TestAutostart_Errors(t *testing.T) {
 	// Read-only path or invalid directory
 	mgr := NewManager(Options{
@@ -148,6 +193,19 @@ func TestAutostart_Errors(t *testing.T) {
 	_, err := mgr.Enable()
 	if err == nil {
 		t.Fatalf("expected error on read-only directory")
+	}
+
+	// Regular file blocking directory creation (unwritable parent path)
+	blockingDir := t.TempDir()
+	blockingFile := filepath.Join(blockingDir, "not-a-dir")
+	if err := os.WriteFile(blockingFile, []byte("block"), 0644); err != nil {
+		t.Fatalf("setup blocking file error: %v", err)
+	}
+	mgrBlocked := NewManager(Options{
+		BaseDir: blockingFile,
+	})
+	if _, err := mgrBlocked.Enable(); err == nil {
+		t.Fatalf("expected error when BaseDir is an existing regular file")
 	}
 
 	// Make file non-removable

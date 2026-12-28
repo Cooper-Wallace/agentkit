@@ -1,7 +1,7 @@
 # ADR 0013: Dock-Based Caffeine HUD and Visual Design
 
 ## Status
-Accepted
+Partially Superseded by [ADR 0014](0014-system-tray-caffeine-architecture.md) (Floating Dock HUD presentation layer replaced by native pure-Go System Tray; multi-agent lease arbitration, 120s approval grace timer, and hardware safety circuit breakers remain active).
 
 ## Date
 2026-11-06
