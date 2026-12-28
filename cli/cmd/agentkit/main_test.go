@@ -464,7 +464,7 @@ func TestCLIHook(t *testing.T) {
 	}
 
 	// Dry-run invocations for all native hook subcommands
-	for _, sub := range []string{"guard-quota", "notify-wake", "filter-and-wrap", "headroom-wrap"} {
+	for _, sub := range []string{"guard-quota", "notify-wake", "filter-and-wrap", "headroom-wrap", "task-session-sync", "guard-task-files"} {
 		stdout.Reset()
 		stderr.Reset()
 		code = run([]string{"hook", sub, "--dry-run"}, &stdout, &stderr)

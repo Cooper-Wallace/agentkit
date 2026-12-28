@@ -22,7 +22,7 @@ flowchart LR
 
 ### Phase 1: Contract Freeze, Offline Ingestion & Task DAG (Root Orchestrator)
 1. **Analyze Requirements, Offline User Directives & Cross-Repo Context**:
-   - **Offline User Input Ingestion**: Inspect the Obsidian AgentVault at `$HOME/Documents/AgentVault` (or `$HOME/AgentVault`) via `agentkit vault ingest` or by reading `User-Input/pending/` and `Projects/<project>.md`. Ingest any offline user feedback, tasks, or directives left between agent conversations, and incorporate them directly into `plan.md`. Move processed input notes to `User-Input/processed/`.
+   - **Offline User Input & Task Queue Ingestion**: Inspect the Obsidian AgentVault at `$HOME/Documents/AgentVault` (or `$HOME/AgentVault`) via `agentkit vault ingest` and query the deterministic ready queue via `agentkit task ready --json` (running `agentkit task sync` if `SessionStart` noted a background refresh in flight). Incorporate pending directives and open GitHub-linked epics directly into `plan.md`. Move processed input notes to `User-Input/processed/`.
    - **Cross-Repo Contracts & Project Context**: Read `$VAULT/Projects/<project>.md` for living architecture constraints and active task status. Query cross-repo contracts, shared schemas, and system boundaries across the 4-layer workstation stack (`riced-linux`, `server-setup`, `workstation-setup`, `agentkit` [CLI `agentkit`], `repokit`).
    - When inspecting sibling repositories, use `repomix` AST compression (`repomix` MCP or `repomix --compress`) to retrieve structural skeletons without bloating context.
    - Inspect local project files, existing tests, and architecture constraints.
@@ -44,7 +44,7 @@ flowchart LR
    - **`low`**: Launch with `Model: "flash_lite"` (file moves/renames, mechanical find-replace, formatting, doc typos, simple one-command inspection).
    - **`med`**: Launch with `Model: "flash"` (feature code, tests, localized refactors).
    - **`high`**: Launch with `Model: "flash"` (cross-module refactors, complex debugging, security), with escalation to `Model: "pro"` (Gemini Carbon / Gemini Argon) for architecture, multi-repo design, or adversarial review when Carbon/Argon quota is healthy (>15%). Subagents also support direct enabled Gemini model selections (e.g., `Gemini Helium (High)`, `Gemini Neon (High)`) on personal Google accounts.
-   - Prefix every subagent prompt with the complexity tag: `[complexity: low|med|high]`.
+   - Prefix every subagent prompt with the complexity tag: `[complexity: low|med|high]` (and `[task: ak-xxxx]` when executing a tracked `agentkit task` node so `guard-task-files` can verify disjoint `--files` ownership).
 3. **Automated Fallback & Wrap-Up Protection**:
    - `quota-guardian` automatically monitors quota via `RetrieveUserQuotaSummary` and reroutes subagents to healthy fallback groups if a group drops below 15%.
    - If all quota groups drop below 5%, `quota-guardian` denies further subagent delegation with `QUOTA WRAP-UP:`. Follow the graceful wrap-up protocol immediately (stop delegation, run tests, commit WIP, write `handoff.md`, advise user of reset time).
@@ -79,7 +79,8 @@ flowchart LR
 1. **Deterministic Quality Gate & Guarded Failure Standards**: Verify that the test suite passes locally. The `Stop` hook will reject session termination if tests fail or if the worktree is dirty. Ensure tests include guarded failure and safe degrade coverage.
 2. **Obsidian AgentVault Persistence**:
    - Author a structured session handoff note to `$HOME/Documents/AgentVault/Sessions/handoff-YYYY-MM-DD-<topic>.md` (or run `agentkit vault handoff --topic <topic>`), detailing completed deliverables, active branch, test verification status, and next steps for offline review.
-   - Update the target project knowledge base in `$HOME/Documents/AgentVault/Projects/<project>.md`: check off completed tasks (`- [x]`), record newly discovered backlog items (`- [ ]`), and update the "Current State" summary.
+   - Mark completed task nodes via `agentkit task done <id> --commit <sha>` (optionally running `agentkit task sync --push` for linked GitHub epics and `agentkit task compact` to archive aged completed items).
+   - Update the target project knowledge base in `$HOME/Documents/AgentVault/Projects/<project>.md`: check off completed milestones, and keep `![[Tasks/<project>]]` embedded for live task visibility.
    - If cross-repo contracts or architectural boundaries were modified, update `$VAULT/Architecture/` notes and visual JSON Canvas diagrams (`[[Architecture/Workstation-Stack.canvas]]`).
 3. **Subagent & Worktree Cleanup**: First integrate or cherry-pick all verified worker commits from `share`/`branch` worktrees onto the active feature branch so no work is lost. Then selectively terminate finished ephemeral code workers via `manage_subagents(Action="kill", ConversationIds=[...])` (or `swarm(action="kill", ...)`). Do **not** blindly run `kill_all` when an idle reusable `browser` subagent is open—idle browser subagents cost zero tokens and preserve active tabs for follow-up UI verification.
 4. **Push Feature Branch**:

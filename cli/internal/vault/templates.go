@@ -187,6 +187,29 @@ updated_by: agentkit
 `, todayISO)
 }
 
+func getTasksReadmeTemplate() string {
+	todayISO := time.Now().Format("2006-01-02")
+	return fmt.Sprintf(`---
+tags:
+  - tasks
+  - reference
+type: reference
+last_updated: %s
+updated_by: agentkit
+---
+
+# AgentKit Task Graphs
+
+> [!info] Meso Execution Layer (ADR 0017)
+> Machine-readable per-project task DAGs live in `+"`Tasks/<project>.jsonl`"+` (with compacted history in `+"`Tasks/archive/<project>.jsonl`"+`).
+> Each `+"`Tasks/<project>.md`"+` file is a strictly one-way, auto-generated Obsidian projection meant to be embedded into `+"`Projects/<project>.md`"+` via `+"`![[Tasks/<project>]]`"+`.
+>
+> - Query unblocked work: `+"`agentkit task ready --json`"+`
+> - Sync GitHub issues (pull-only default): `+"`agentkit task sync`"+`
+> - Render visual DAG canvas: `+"`agentkit task canvas`"+`
+`, todayISO)
+}
+
 type projectMetaInfo struct {
 	Tags     []string
 	Title    string
@@ -344,10 +367,11 @@ status: active
 - Decisions: [[Architecture/decisions/README|ADRs]]
 
 ## Active Tasks
+![[Tasks/%s]]
 %s
 
 ## Offline User Input & Notes
 > [!todo] Pending Notes
 > Add task requests or design considerations here for automatic ingestion.
-`, tagsYAML, todayISO, meta.Title, meta.Desc, meta.LongDesc, meta.Layer, meta.Siblings, tasksMD)
+`, tagsYAML, todayISO, meta.Title, meta.Desc, meta.LongDesc, meta.Layer, meta.Siblings, projectName, tasksMD)
 }
