@@ -16,7 +16,7 @@ import (
 	"github.com/Cooper-Wallace/agentkit/cli/internal/template"
 )
 
-const version = "1.0.0"
+var version = "1.0.0"
 
 func printHelp(w io.Writer) {
 	fmt.Fprintf(w, `agentkit %s - Declarative AI Agent Harness Governance, Quota Telemetry, and Standardization.
@@ -27,11 +27,11 @@ Usage:
 Commands:
   audit [options]
       Audit machine compliance against standardized agent directives, permissions, and tools.
-      Options: --fix, --json, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>, --project-dir <dir>
+      Options: --fix, --json, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>, --project-dir <dir>, --data-dir <dir>, --from-source, --source-dir <dir>
 
   apply [options]
       Idempotently apply permissions, global directives, MCP servers, and orchestration profiles.
-      Options: --dry-run, --harness <antigravity|antigravity-cli|antigravity-app>, --profile <name>, --settings-path <path>, --app-config-path <path>
+      Options: --dry-run, --harness <antigravity|antigravity-cli|antigravity-app>, --profile <name>, --settings-path <path>, --app-config-path <path>, --data-dir <dir>, --from-source, --source-dir <dir>
 
   diff [options]
       Diff local configuration against repository standard baselines.
@@ -72,6 +72,10 @@ Commands:
 
   hook <guard-quota|notify-wake|filter-and-wrap|headroom-wrap> [options]
       Execute native Go harness lifecycle hooks (quota guard, wake notify, Headroom CCR).
+
+  update [options]
+      Inspect and self-update agentkit from official GitHub Releases (SHA-256 verified).
+      Options: --check, --force, --dry-run, --version <vX.Y.Z>, --json, --help
 
   version, -v, --version
       Print agentkit version.
@@ -142,6 +146,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "hook":
 		return runHook(cmdArgs, stdout, stderr)
 
+	case "update":
+		return runUpdate(cmdArgs, stdout, stderr)
+
 	default:
 		fmt.Fprintf(stderr, "Unknown command: %s\n", command)
 		printHelp(stderr)
@@ -185,6 +192,18 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 				i++
 				opts.Harness = args[i]
 			}
+		case "--data-dir":
+			if i+1 < len(args) {
+				i++
+				opts.DataDir = args[i]
+			}
+		case "--from-source":
+			opts.FromSource = true
+		case "--source-dir":
+			if i+1 < len(args) {
+				i++
+				opts.SourceDir = args[i]
+			}
 		default:
 			if strings.HasPrefix(arg, "--settings-path=") {
 				opts.SettingsPath = strings.TrimPrefix(arg, "--settings-path=")
@@ -196,6 +215,10 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 				opts.ProjectDir = strings.TrimPrefix(arg, "--project-dir=")
 			} else if strings.HasPrefix(arg, "--harness=") {
 				opts.Harness = strings.TrimPrefix(arg, "--harness=")
+			} else if strings.HasPrefix(arg, "--data-dir=") {
+				opts.DataDir = strings.TrimPrefix(arg, "--data-dir=")
+			} else if strings.HasPrefix(arg, "--source-dir=") {
+				opts.SourceDir = strings.TrimPrefix(arg, "--source-dir=")
 			}
 		}
 	}
@@ -258,6 +281,18 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 				i++
 				opts.Harness = args[i]
 			}
+		case "--data-dir":
+			if i+1 < len(args) {
+				i++
+				opts.DataDir = args[i]
+			}
+		case "--from-source":
+			opts.FromSource = true
+		case "--source-dir":
+			if i+1 < len(args) {
+				i++
+				opts.SourceDir = args[i]
+			}
 		default:
 			if strings.HasPrefix(arg, "--profile=") {
 				opts.ModelProfile = strings.TrimPrefix(arg, "--profile=")
@@ -269,6 +304,10 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 				opts.AppConfigPath = strings.TrimPrefix(arg, "--app-config-path=")
 			} else if strings.HasPrefix(arg, "--harness=") {
 				opts.Harness = strings.TrimPrefix(arg, "--harness=")
+			} else if strings.HasPrefix(arg, "--data-dir=") {
+				opts.DataDir = strings.TrimPrefix(arg, "--data-dir=")
+			} else if strings.HasPrefix(arg, "--source-dir=") {
+				opts.SourceDir = strings.TrimPrefix(arg, "--source-dir=")
 			}
 		}
 	}
@@ -363,8 +402,9 @@ func runProfile(args []string, stdout, stderr io.Writer) int {
 	subcmd := "show"
 	var targetProfile string
 	applyOpts := apply.ApplyOptions{
-		NoMCP:     true,
-		NoPlugins: true,
+		NoMCP:       true,
+		NoPlugins:   true,
+		ProfileOnly: true,
 	}
 
 	for i := 0; i < len(args); i++ {

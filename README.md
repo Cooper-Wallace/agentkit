@@ -143,19 +143,34 @@ agentkit profile set opus-flash
 
 ## Installation & Quickstart
 
-### Quick Install (Build from Source into `~/.local/bin`)
+### Quick Install (Latest Official GitHub Release)
 ```bash
-git clone https://github.com/Cooper-Wallace/agentkit.git ~/Projects/agentkit
-cd ~/Projects/agentkit
-bash install.sh
+curl -fsSL https://raw.githubusercontent.com/Cooper-Wallace/agentkit/main/install.sh | bash
 ```
 
-The installer verifies a Go 1.23+ compiler (checking `go` or `/tmp/go/bin/go`), compiles `./cli/cmd/agentkit` with stripped symbols (`-ldflags="-s -w"`), installs the static binary to `${HOME}/.local/bin/agentkit`, and ensures executable permissions.
+By default, `install.sh` detects your OS/architecture (`linux`/`darwin`, `amd64`/`arm64`), downloads the latest official GitHub Release from `Cooper-Wallace/agentkit`, verifies its SHA-256 checksum against `checksums.txt`, and installs the static binary into `${HOME}/.local/bin/agentkit`.
+
+Optional installer flags:
+```bash
+# Pin a specific release tag:
+bash install.sh --version v1.2.3
+
+# Compile from a local checkout instead of downloading a release:
+bash install.sh --from-source
+
+# Preview planned actions without network calls or file writes:
+bash install.sh --dry-run
+```
 
 Ensure `~/.local/bin` is in your `$PATH`:
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+### Self-Contained Runtime Assets (`~/.local/share/agentkit`)
+`agentkit` embeds all catalogs (`config/*`), global directives (`harness/rules/AGENTS.md`), plugins (`harness/plugins/*`), roles (`harness/roles/*`), adapters (`harness/adapters/*`), skills (`project/skills/*`), and Python tools (`project/tools/*.py`) directly inside the binary.
+
+Running `agentkit apply` materializes these managed runtime assets into `~/.local/share/agentkit` (overridable via `$AGENTKIT_DATA_DIR`, `$XDG_DATA_HOME/agentkit`, or `--data-dir <dir>`) with zero dependency on a local `~/Projects/agentkit` checkout. Contributors developing against a local repository can opt into live source files with `--from-source` or `--source-dir <dir>` on `apply` and `audit`.
 
 ### CLI Executable
 `agentkit` is the exclusive CLI tool:
@@ -197,9 +212,23 @@ Target Settings: /home/cooper/.gemini/antigravity-cli/settings.json
 ---
 
 ### 2. Apply Standards to Local Machine
-Merge all standard permissions, create a timestamped backup, and symlink global directives:
+Merge all standard permissions, create a timestamped backup, materialize embedded runtime assets into `~/.local/share/agentkit`, and symlink global directives:
 ```bash
 agentkit apply
+
+# Override managed data dir or opt into a local repo checkout:
+agentkit apply --data-dir ~/.local/share/agentkit
+agentkit apply --from-source
+agentkit apply --source-dir ~/Projects/agentkit
+```
+
+#### Self-Update from GitHub Releases
+Check for or apply SHA-256 verified updates directly from `Cooper-Wallace/agentkit`:
+```bash
+agentkit update --check
+agentkit update
+agentkit update --version v1.2.3
+agentkit update --dry-run --json
 ```
 
 #### Safe Dry-Run Mode

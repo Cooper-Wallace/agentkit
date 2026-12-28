@@ -382,3 +382,96 @@ func TestAuditAntigravityAppGovernance(t *testing.T) {
 		t.Errorf("expected error for unsupported harness")
 	}
 }
+
+func TestAuditDefaultEmbeddedFixAndCompliance(t *testing.T) {
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+
+	emptyCWD := t.TempDir()
+	origCWD, _ := os.Getwd()
+	if err := os.Chdir(emptyCWD); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origCWD) }()
+
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	dataDir := filepath.Join(tempDir, "data")
+
+	localBin := filepath.Join(homeDir, ".local", "bin")
+	t.Setenv("PATH", localBin+":"+os.Getenv("PATH"))
+
+	res, err := Run(AuditOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		DataDir:   dataDir,
+		Fix:       true,
+	})
+	if err != nil {
+		t.Fatalf("Audit Run with Fix failed: %v", err)
+	}
+	if !res.Compliant {
+		for _, c := range res.Checks {
+			if !c.Passed {
+				t.Logf("Failed check: %s (%s)", c.Name, c.Message)
+			}
+		}
+		t.Fatalf("expected 100%% compliant after embedded Audit --fix, got %d/%d", res.PassedChecks, res.TotalChecks)
+	}
+
+	if _, err := os.Stat(filepath.Join(dataDir, "rules", "AGENTS.md")); err != nil {
+		t.Errorf("expected materialized directives in dataDir: %v", err)
+	}
+	skillsBytes, err := os.ReadFile(filepath.Join(geminiDir, "config", "skills.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(skillsBytes), filepath.Join(dataDir, "skills")) {
+		t.Errorf("expected skills.json to reference %s, got %s", filepath.Join(dataDir, "skills"), string(skillsBytes))
+	}
+}
+
+func TestAuditSourceDirAndGuardedFailure(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+
+	// Guarded failure: non-existent --source-dir
+	if _, err := Run(AuditOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		SourceDir: filepath.Join(tempDir, "missing-repo"),
+	}); err == nil {
+		t.Errorf("expected error for missing SourceDir in audit")
+	}
+
+	// Valid --source-dir checks <sourceDir>/project/skills in skills.json
+	srcRepo := filepath.Join(tempDir, "src-repo")
+	srcSkills := filepath.Join(srcRepo, "project", "skills")
+	_ = os.MkdirAll(srcSkills, 0755)
+	skillsPath := filepath.Join(geminiDir, "config", "skills.json")
+	_ = os.MkdirAll(filepath.Dir(skillsPath), 0755)
+	skillsJSON, _ := json.Marshal(map[string]interface{}{
+		"entries": []map[string]string{{"path": srcSkills}},
+	})
+	_ = os.WriteFile(skillsPath, skillsJSON, 0644)
+
+	res, err := Run(AuditOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		SourceDir: srcRepo,
+	})
+	if err != nil {
+		t.Fatalf("Audit Run with SourceDir failed: %v", err)
+	}
+	foundPass := false
+	for _, c := range res.Checks {
+		if c.Name == "global_skills_registry_configured" && c.Passed {
+			foundPass = true
+		}
+	}
+	if !foundPass {
+		t.Errorf("expected global_skills_registry_configured to pass for SourceDir")
+	}
+}

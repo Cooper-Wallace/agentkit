@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Cooper-Wallace/agentkit/cli/internal/update"
 )
 
 func TestCLIBasics(t *testing.T) {
@@ -154,6 +158,9 @@ func TestCLIDiffAndSnapshot(t *testing.T) {
 
 func TestCLIProfile(t *testing.T) {
 	tempDir := t.TempDir()
+	t.Setenv("HOME", tempDir)
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
 	settingsFile := filepath.Join(tempDir, "settings.json")
 	geminiDir := filepath.Join(tempDir, ".gemini")
 
@@ -327,6 +334,9 @@ func TestCLITemplate(t *testing.T) {
 
 func TestCLIFlagsAndBranches(t *testing.T) {
 	tempDir := t.TempDir()
+	t.Setenv("HOME", tempDir)
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
 	var stdout, stderr bytes.Buffer
 
 	// 1. Audit flags: --verbose, --settings-path=, --harness, error branch
@@ -526,5 +536,155 @@ func TestCLIAntigravityAppFlags(t *testing.T) {
 		if code != 1 {
 			t.Errorf("expected exit 1 for %s --harness not-supported, got %d", sub, code)
 		}
+	}
+}
+
+func TestCLIUpdate(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+
+	// Help
+	code := run([]string{"update", "--help"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "agentkit update") {
+		t.Errorf("update --help failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// Guarded failure: unknown flag
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--unknown-flag"}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 for unknown flag, got %d", code)
+	}
+
+	// Guarded failure: missing --version value
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--version"}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 for missing --version value, got %d", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--version="}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 for empty --version=, got %d", code)
+	}
+
+	// Mock release server
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			_, _ = w.Write([]byte(`{"tag_name":"v9.9.9","assets":[{"name":"agentkit_9.9.9_linux_amd64.tar.gz","browser_download_url":"http://example.com/a.tar.gz"},{"name":"checksums.txt","browser_download_url":"http://example.com/checksums.txt"}]}`))
+		case "/tags/v1.0.0":
+			_, _ = w.Write([]byte(`{"tag_name":"v1.0.0","assets":[]}`))
+		case "/error":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	cLatest := update.SetGitHubLatestReleaseURLForTesting(server.URL + "/latest")
+	defer cLatest()
+	cTag := update.SetGitHubTagReleaseBaseURLForTesting(server.URL + "/tags")
+	defer cTag()
+
+	// --check
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--check"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "Update available") {
+		t.Errorf("update --check failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// --check --json
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--check", "--json"}, &stdout, &stderr)
+	if code != 0 {
+		t.Errorf("update --check --json failed: code=%d err=%s", code, stderr.String())
+	}
+	var checkJSON update.UpdateInfo
+	if err := json.Unmarshal(stdout.Bytes(), &checkJSON); err != nil || !checkJSON.UpdateAvailable {
+		t.Errorf("invalid update --check --json output: %v (%s)", err, stdout.String())
+	}
+
+	// --dry-run
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--dry-run"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "[DRY-RUN]") {
+		t.Errorf("update --dry-run failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// --version v1.0.0 (already up to date with default version 1.0.0)
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--version", "1.0.0"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "already up to date") {
+		t.Errorf("update --version 1.0.0 failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// Error response from API
+	cErr := update.SetGitHubLatestReleaseURLForTesting(server.URL + "/error")
+	defer cErr()
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"update", "--check"}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 on HTTP 500, got %d", code)
+	}
+}
+
+func TestCLIDataDirAndSourceFlags(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("HOME", tempDir)
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+
+	dataDir := filepath.Join(tempDir, "custom-data")
+	var stdout, stderr bytes.Buffer
+
+	// apply with --data-dir
+	code := run([]string{"apply", "--data-dir", dataDir, "--no-mcp", "--no-plugins"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("apply --data-dir failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "rules", "AGENTS.md")); err != nil {
+		t.Errorf("expected materialized AGENTS.md in %s: %v", dataDir, err)
+	}
+
+	// audit with --data-dir --fix
+	t.Setenv("PATH", filepath.Join(tempDir, ".local", "bin")+":"+os.Getenv("PATH"))
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"audit", "--data-dir=" + dataDir, "--fix"}, &stdout, &stderr)
+	if code != 0 {
+		t.Errorf("audit --data-dir --fix failed: code=%d out=%s err=%s", code, stdout.String(), stderr.String())
+	}
+
+	// Guarded failures for missing --source-dir on apply and audit
+	missingSrc := filepath.Join(tempDir, "missing-src")
+	for _, cmd := range []string{"apply", "audit"} {
+		stdout.Reset()
+		stderr.Reset()
+		code = run([]string{cmd, "--source-dir", missingSrc}, &stdout, &stderr)
+		if code != 1 {
+			t.Errorf("expected exit 1 for %s --source-dir %s, got %d", cmd, missingSrc, code)
+		}
+	}
+
+	// Valid --from-source --source-dir=
+	validSrc := filepath.Join(tempDir, "valid-src")
+	_ = os.MkdirAll(filepath.Join(validSrc, "harness", "rules"), 0755)
+	_ = os.WriteFile(filepath.Join(validSrc, "harness", "rules", "AGENTS.md"), []byte("# Source"), 0644)
+	_ = os.MkdirAll(filepath.Join(validSrc, "project", "skills"), 0755)
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"apply", "--from-source", "--source-dir=" + validSrc, "--no-mcp", "--no-plugins"}, &stdout, &stderr)
+	if code != 0 {
+		t.Errorf("apply --from-source --source-dir failed: code=%d err=%s", code, stderr.String())
 	}
 }

@@ -458,3 +458,226 @@ func TestApplySyncsCustomAgentsFromPortableRoles(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyDefaultEmbeddedSelfContained(t *testing.T) {
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+
+	// Run from an empty working directory to prove zero CWD / ~/Projects/agentkit coupling
+	emptyCWD := t.TempDir()
+	origCWD, _ := os.Getwd()
+	if err := os.Chdir(emptyCWD); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origCWD) }()
+
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	expectedDataDir := filepath.Join(homeDir, ".local", "share", "agentkit")
+
+	res, err := Apply(ApplyOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		NoMCP:     true,
+	})
+	if err != nil {
+		t.Fatalf("embedded Apply failed: %v", err)
+	}
+	if res.DataDir != expectedDataDir {
+		t.Errorf("DataDir = %q, want %q", res.DataDir, expectedDataDir)
+	}
+
+	// Verify materialized assets inside DataDir
+	for _, rel := range []string{
+		filepath.Join("rules", "AGENTS.md"),
+		filepath.Join("plugins", "autonomous-orchestrator", "plugin.json"),
+		filepath.Join("plugins", "quota-guardian", "plugin.json"),
+		filepath.Join("plugins", "wake-lock", "plugin.json"),
+		filepath.Join("roles", "code-worker.md"),
+		filepath.Join("skills", "timeseries-ml", "SKILL.md"),
+		filepath.Join("tools", "design_panel_consensus.py"),
+		filepath.Join("adapters", "antigravity"),
+	} {
+		if _, err := os.Stat(filepath.Join(expectedDataDir, rel)); err != nil {
+			t.Errorf("expected materialized asset %s: %v", rel, err)
+		}
+	}
+
+	// Verify directives symlinks point to <dataDir>/rules/AGENTS.md
+	wantDirectives := filepath.Join(expectedDataDir, "rules", "AGENTS.md")
+	for _, linkName := range []string{"AGENTS.md", "GEMINI.md"} {
+		target, err := os.Readlink(filepath.Join(geminiDir, linkName))
+		if err != nil || target != wantDirectives {
+			t.Errorf("%s symlink = (%q, %v), want %q", linkName, target, err, wantDirectives)
+		}
+	}
+
+	// Verify deployed plugin script has +x permission
+	scriptInfo, err := os.Stat(filepath.Join(geminiDir, "config", "plugins", "autonomous-orchestrator", "scripts", "guard-subagent-delegation.sh"))
+	if err != nil {
+		t.Errorf("deployed plugin script missing: %v", err)
+	} else if scriptInfo.Mode()&0111 == 0 {
+		t.Errorf("deployed plugin script not executable: %v", scriptInfo.Mode())
+	}
+
+	// Verify rendered Custom Agent synced
+	if _, err := os.Stat(filepath.Join(geminiDir, "config", "plugins", "autonomous-orchestrator", "agents", "code-worker.md")); err != nil {
+		t.Errorf("expected rendered Custom Agent code-worker.md: %v", err)
+	}
+
+	// Verify skills.json points to <dataDir>/skills
+	skillsBytes, err := os.ReadFile(filepath.Join(geminiDir, "config", "skills.json"))
+	if err != nil {
+		t.Fatalf("read skills.json failed: %v", err)
+	}
+	wantSkills := filepath.Join(expectedDataDir, "skills")
+	if !strings.Contains(string(skillsBytes), wantSkills) {
+		t.Errorf("skills.json missing %q: %s", wantSkills, string(skillsBytes))
+	}
+}
+
+func TestApplySkillsRegistryReplacesLegacyRepoPath(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	dataDir := filepath.Join(tempDir, "managed-data")
+	skillsPath := filepath.Join(geminiDir, "config", "skills.json")
+
+	_ = os.MkdirAll(filepath.Dir(skillsPath), 0755)
+	legacyPath := filepath.Join(homeDir, "Projects", "agentkit", "project", "skills")
+	customPath := filepath.Join(homeDir, "my-custom-skills")
+	seed := map[string]interface{}{
+		"entries": []interface{}{
+			map[string]interface{}{"path": legacyPath},
+			map[string]interface{}{"path": customPath, "enabled": true},
+		},
+	}
+	seedBytes, _ := json.MarshalIndent(seed, "", "  ")
+	if err := os.WriteFile(skillsPath, seedBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Apply(ApplyOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		DataDir:   dataDir,
+		NoMCP:     true,
+		NoPlugins: true,
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+
+	updatedBytes, err := os.ReadFile(skillsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal(updatedBytes, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	entries := parsed["entries"].([]interface{})
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries in skills.json, got %d: %s", len(entries), string(updatedBytes))
+	}
+	if entries[0].(map[string]interface{})["path"] != filepath.Join(dataDir, "skills") {
+		t.Errorf("expected legacy path replaced by %s, got %v", filepath.Join(dataDir, "skills"), entries[0])
+	}
+	customEntry := entries[1].(map[string]interface{})
+	if customEntry["path"] != customPath || customEntry["enabled"] != true {
+		t.Errorf("custom skills entry was not preserved: %v", customEntry)
+	}
+}
+
+func TestApplyEmbeddedDryRunCreatesNothing(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	dataDir := filepath.Join(tempDir, "dry-data")
+
+	res, err := Apply(ApplyOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		DataDir:   dataDir,
+		DryRun:    true,
+		NoMCP:     true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run Apply failed: %v", err)
+	}
+	if len(res.RenderedAgents) == 0 {
+		t.Errorf("expected RenderedAgents populated in dry-run")
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Errorf("dry-run must not create dataDir %s", dataDir)
+	}
+	if _, err := os.Stat(geminiDir); !os.IsNotExist(err) {
+		t.Errorf("dry-run must not create geminiDir %s", geminiDir)
+	}
+}
+
+func TestApplyFromSourceAndGuardedFailures(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	dataDir := filepath.Join(tempDir, "unused-data")
+	localRepo := filepath.Join(tempDir, "local-repo")
+
+	// Seed local repo tree
+	_ = os.MkdirAll(filepath.Join(localRepo, "harness", "rules"), 0755)
+	_ = os.WriteFile(filepath.Join(localRepo, "harness", "rules", "AGENTS.md"), []byte("# Local Repo Rules"), 0644)
+	_ = os.MkdirAll(filepath.Join(localRepo, "harness", "plugins", "local-plug"), 0755)
+	_ = os.WriteFile(filepath.Join(localRepo, "harness", "plugins", "local-plug", "plugin.json"), []byte(`{"name":"local-plug"}`), 0644)
+	_ = os.MkdirAll(filepath.Join(localRepo, "harness", "roles"), 0755)
+	_ = os.WriteFile(filepath.Join(localRepo, "harness", "roles", "code-worker.md"), []byte("# Local Code Worker"), 0644)
+	_ = os.MkdirAll(filepath.Join(localRepo, "project", "skills", "custom-skill"), 0755)
+	_ = os.WriteFile(filepath.Join(localRepo, "project", "skills", "custom-skill", "SKILL.md"), []byte("# Skill"), 0644)
+
+	res, err := Apply(ApplyOptions{
+		GeminiDir: geminiDir,
+		HomeDir:   homeDir,
+		DataDir:   dataDir,
+		SourceDir: localRepo,
+		NoMCP:     true,
+	})
+	if err != nil {
+		t.Fatalf("SourceDir Apply failed: %v", err)
+	}
+	if res.DataDir != "" {
+		t.Errorf("expected empty DataDir in source mode, got %q", res.DataDir)
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Errorf("source mode must not materialize dataDir")
+	}
+
+	target, err := os.Readlink(filepath.Join(geminiDir, "AGENTS.md"))
+	wantRule := filepath.Join(localRepo, "harness", "rules", "AGENTS.md")
+	if err != nil || target != wantRule {
+		t.Errorf("AGENTS.md symlink = (%q, %v), want %q", target, err, wantRule)
+	}
+	if _, err := os.Stat(filepath.Join(geminiDir, "config", "plugins", "local-plug", "plugin.json")); err != nil {
+		t.Errorf("expected local-plug deployed: %v", err)
+	}
+
+	// Guarded failure: non-existent --source-dir
+	if _, err := Apply(ApplyOptions{
+		HomeDir:   homeDir,
+		SourceDir: filepath.Join(tempDir, "missing-source"),
+	}); err == nil {
+		t.Errorf("expected error for missing SourceDir")
+	}
+
+	// Guarded failure: --from-source with no CWD repo and no ~/Projects/agentkit
+	emptyCWD := t.TempDir()
+	origCWD, _ := os.Getwd()
+	_ = os.Chdir(emptyCWD)
+	defer func() { _ = os.Chdir(origCWD) }()
+
+	if _, err := Apply(ApplyOptions{
+		HomeDir:    homeDir,
+		FromSource: true,
+	}); err == nil {
+		t.Errorf("expected error when --from-source cannot find local repo")
+	}
+}
