@@ -3,12 +3,10 @@ project_name: agentkit
 
 builds:
   - id: standard-binary
-    main: ./cli/cmd/agentkit
+    main: ./cmd/agentkit
     binary: agentkit
     env:
       - CGO_ENABLED=0
-    ldflags:
-      - -s -w -X main.version={{.Version}}
     goos:
       - linux
       - darwin
@@ -18,12 +16,10 @@ builds:
       - arm64
 
   - id: gh-extension-binary
-    main: ./cli/cmd/agentkit
+    main: ./cmd/agentkit
     binary: gh-agentkit
     env:
       - CGO_ENABLED=0
-    ldflags:
-      - -s -w -X main.version={{.Version}}
     goos:
       - linux
       - darwin
