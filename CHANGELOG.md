@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 (2026-12-28)
+
+### Bug Fixes
+
+* **vault:** replace legacy riced-kubuntu-os references with riced-linux (#32) (7f6178d)
+
+### Maintenance & CI
+
+* **repokit:** automated sync of governance standards and workflows (#34) (fc87f61)
+
 ## 1.1.0 (2026-12-28)
 
 ### Features
