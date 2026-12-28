@@ -17,7 +17,7 @@ When utilizing autonomous AI agents and pair-programming harnesses across multip
 
 `agentkit` eliminates both issues:
 - It maintains a **declarative, tiered catalog of pre-approved commands** in `config/permissions.json`, granting immediate access to safe inspection, testing, and git operations while strictly withholding destructive operations (`rm -rf`, `sudo`, disk formatters).
-- It provides a high-performance **compiled Go 1.23+ static binary CLI (`cmd/agentkit`)** with embedded standard catalogs (`embed.FS`), native DBus sleep inhibitors (`caffeine`), loopback daemon lease arbitration, SQLite DAG execution engine, Obsidian AgentVault integration, and universal developer directives (`AGENTS.md` / `GEMINI.md`).
+- It provides a high-performance **compiled Go 1.23+ static binary CLI (`cli/cmd/agentkit`)** with embedded standard catalogs (`embed.FS`), native DBus sleep inhibitors (`caffeine`), loopback daemon lease arbitration, SQLite DAG execution engine, Obsidian AgentVault integration, and universal developer directives (`AGENTS.md` / `GEMINI.md`).
 
 ---
 
@@ -40,11 +40,11 @@ By separating Layer 2 from Layer 1, `agentkit` maintains strict focus on AI agen
 
 `agentkit` is built on a high-performance Go 1.23+ static binary architecture paired with declarative configuration standards:
 
-- **Compiled Go 1.23+ Static Binary (`cmd/agentkit`)**: Fast, zero-dependency native executable compiled with `-ldflags="-s -w"`, delivering sub-millisecond execution times and deterministic behavior across developer environments.
+- **Compiled Go 1.23+ Static Binary (`cli/cmd/agentkit`)**: Fast, zero-dependency native executable compiled with `-ldflags="-s -w"`, delivering sub-millisecond execution times and deterministic behavior across developer environments.
 - **Embedded Catalogs (`embed.FS`)**: Baseline permissions catalog (`permissions.json`), MCP server manifests (`mcp.json`), cognitive model tiering profiles (`profiles.json`), quota thresholds (`quota.json`), and default settings (`settings.default.json`) are compiled directly into the binary via `embed.FS`, ensuring zero external file lookup failures during execution.
-- **Native Sleep Inhibitors & Caffeine Daemon (`internal/caffeine`, `internal/server`)**: Integrated HTTP loopback daemon and native DBus `org.freedesktop.ScreenSaver` inhibitor supporting multi-session lease arbitration, automatic activity cooldowns, and instant CLI overrides (`agentkit wake`, `agentkit sleep`).
-- **SQLite DAG Execution Engine (`internal/dag`)**: Multi-agent task execution planner and runner featuring topological sorting, cycle detection, parallel dispatch layer calculation, and transactional state persistence in SQLite.
-- **Obsidian AgentVault Integration (`internal/vault`)**: Native Markdown and YAML frontmatter engine adhering to the open Obsidian Skills specification for durable long-term memory, offline user input ingestion, and automated project living note synchronization.
+- **Native Sleep Inhibitors & Caffeine Daemon (`cli/internal/caffeine`, `cli/internal/server`)**: Integrated HTTP loopback daemon and native DBus `org.freedesktop.ScreenSaver` inhibitor supporting multi-session lease arbitration, automatic activity cooldowns, and instant CLI overrides (`agentkit wake`, `agentkit sleep`).
+- **SQLite DAG Execution Engine (`cli/internal/dag`)**: Multi-agent task execution planner and runner featuring topological sorting, cycle detection, parallel dispatch layer calculation, and transactional state persistence in SQLite.
+- **Obsidian AgentVault Integration (`cli/internal/vault`)**: Native Markdown and YAML frontmatter engine adhering to the open Obsidian Skills specification for durable long-term memory, offline user input ingestion, and automated project living note synchronization.
 - **Harness Flag (`--harness`)**: Commands accept `--harness <name>` (default: `antigravity`). Modular adapters handle harness-specific configuration formats, permission schemas, and settings files.
 - **Canonical `AGENTS.md` Directives**: All repository and global directives are centered on `AGENTS.md` as the canonical standard. Harness-specific directive files (such as `GEMINI.md` or `CLAUDE.md`) are maintained as symlinks to `AGENTS.md`.
 - **Modular Lifecycle Hooks**: Standardized hook manifests allow running cognitive tiering guards, Headroom CCR token compression, and git safety gates across supported harnesses.
@@ -84,7 +84,7 @@ agentkit profile set opus-flash
 
 ## Features
 
-- **Go 1.23+ Static Binary & Zero-Dependency Execution**: Fast compiled binary (`cmd/agentkit`) with embedded standard configurations (`embed.FS`), eliminating external runtime interpreter dependencies for core governance operations.
+- **Go 1.23+ Static Binary & Zero-Dependency Execution**: Fast compiled binary (`cli/cmd/agentkit`) with embedded standard configurations (`embed.FS`), eliminating external runtime interpreter dependencies for core governance operations.
 - **Ambient Sleep Inhibition & Caffeine Daemon**: Integrated HTTP loopback daemon (`agentkit caffeine daemon`) and DBus `org.freedesktop.ScreenSaver` inhibitor with multi-session lease arbitration, automatic activity cooldowns, KDE HUD telemetry, and instant CLI overrides (`agentkit wake`, `agentkit sleep`).
 - **Multi-Agent SQLite DAG Engine**: Author, validate, and execute complex multi-agent task execution DAGs (`agentkit dag plan`, `agentkit dag status`, `agentkit dag run`) with cycle detection, topological layering, ready-node discovery, and transactional SQLite persistence.
 - **Obsidian AgentVault & Offline Collaboration**:
@@ -150,7 +150,7 @@ cd ~/Projects/agentkit
 bash install.sh
 ```
 
-The installer verifies a Go 1.23+ compiler (checking `go` or `/tmp/go/bin/go`), compiles `./cmd/agentkit` with stripped symbols (`-ldflags="-s -w"`), installs the static binary to `${HOME}/.local/bin/agentkit`, and ensures executable permissions.
+The installer verifies a Go 1.23+ compiler (checking `go` or `/tmp/go/bin/go`), compiles `./cli/cmd/agentkit` with stripped symbols (`-ldflags="-s -w"`), installs the static binary to `${HOME}/.local/bin/agentkit`, and ensures executable permissions.
 
 Ensure `~/.local/bin` is in your `$PATH`:
 ```bash
@@ -353,7 +353,7 @@ agentkit vault note "phase-5-wrapup" --project agentkit --section "Implementatio
 ---
 
 ### 12. Ambient Sleep Inhibition & Caffeine Daemon
-Manage ambient sleep inhibition locks, multi-agent lease arbitration, and KDE HUD telemetry:
+Manage ambient sleep inhibition locks, multi-agent lease arbitration, and OS-native desktop caffeine applets:
 
 ```bash
 # Force sleep inhibition lock ON (immediate manual override, optional duration: 1h, 30m):
@@ -363,16 +363,20 @@ agentkit wake 1h
 # Release manual sleep inhibition lock:
 agentkit sleep
 
-# Inspect caffeine status, active leases, inhibitor backend, and HUD state:
+# Inspect caffeine status, active leases, inhibitor backend, and applet state:
 agentkit caffeine status
 agentkit caffeine status --json
 
 # Start the background loopback daemon:
 agentkit caffeine daemon
 
+# Install and manage the OS-native desktop caffeine applet (KDE Plasma 6 Plasmoid / macOS MenuBarExtra):
+agentkit caffeine applet install
+agentkit caffeine applet status
+
 # Configure desktop autostart service:
-agentkit caffeine autostart status
-agentkit caffeine autostart enable
+agentkit caffeine autostart --status
+agentkit caffeine autostart --enable
 ```
 
 ---
@@ -436,50 +440,60 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 ├── README.md                     # Human-oriented documentation
 ├── LICENSE                       # MIT License
 ├── go.mod                        # Go module definition (Go 1.23+)
-├── go.sum                        # Go module dependencies and checksums
 ├── .goreleaser.yaml              # Release configuration for cross-platform binaries
 ├── install.sh                    # Builds and installs static binary into ~/.local/bin/agentkit
 │
-├── cmd/
-│   └── agentkit/                 # Go 1.23+ static CLI entrypoint
-│       ├── main.go               # Top-level CLI router and flag dispatch
-│       ├── caffeine.go           # Sleep inhibitor and caffeine subcommands
-│       ├── dag.go                # SQLite task DAG planner and runner
-│       ├── hook.go               # Native Go lifecycle hook dispatchers
-│       └── vault.go              # Obsidian AgentVault integration subcommands
+├── cli/
+│   ├── cmd/
+│   │   └── agentkit/             # Go 1.23+ static CLI entrypoint
+│   │       ├── main.go           # Top-level CLI router and flag dispatch
+│   │       ├── caffeine.go       # Sleep inhibitor and caffeine subcommands
+│   │       ├── dag.go            # SQLite task DAG planner and runner
+│   │       ├── hook.go           # Native Go lifecycle hook dispatchers
+│   │       └── vault.go          # Obsidian AgentVault integration subcommands
+│   └── internal/                 # Core internal Go packages
+│       ├── appconfig/            # Application configuration loaders and paths
+│       ├── applet/               # OS-native desktop caffeine applet installer & manager
+│       ├── apply/                # Settings merger and profile applicator
+│       ├── audit/                # Standards compliance audit engine
+│       ├── autostart/            # Desktop autostart service manager
+│       ├── caffeine/             # Sleep inhibitor engine, leases & DBus integration
+│       ├── catalog/              # Embedded catalog and role registry loaders
+│       ├── dag/                  # Multi-agent SQLite DAG planner and execution runner
+│       ├── diff/                 # Configuration diff engine
+│       ├── harness/              # Harness adapter interface and multi-model panel resolver
+│       ├── hook/                 # Native lifecycle hook handlers (guard-quota, notify-wake, filter-and-wrap, headroom-wrap)
+│       ├── quota/                # Quota telemetry parser and fallback routing
+│       ├── server/               # HTTP loopback daemon for wake-lock arbitration
+│       ├── template/             # Project directives and hook scaffolder
+│       └── vault/                # Obsidian AgentVault parser, ingest, and sync
 │
-├── internal/                     # Core internal Go packages
-│   ├── apply/                    # Settings merger and profile applicator
-│   ├── audit/                    # Standards compliance audit engine
-│   ├── autostart/                # Desktop autostart service manager
-│   ├── caffeine/                 # Sleep inhibitor engine, leases & DBus integration
-│   ├── dag/                      # Multi-agent SQLite DAG planner and execution runner
-│   ├── diff/                     # Configuration diff engine
-│   ├── hook/                     # Native lifecycle hook handlers (guard-quota, notify-wake, filter-and-wrap, headroom-wrap)
-│   ├── quota/                    # Quota telemetry parser and fallback routing
-│   ├── server/                   # HTTP loopback daemon for wake-lock arbitration
-│   ├── template/                 # Project directives and hook scaffolder
-│   ├── tray/                     # Pure-Go native SNI + DBusMenu system tray
-│   └── vault/                    # Obsidian AgentVault parser, ingest, and sync
+├── applets/                      # Embedded OS-native desktop presentation applets
+│   ├── embed.go                  # //go:embed packaging for Plasmoid & SwiftUI assets
+│   ├── kde-plasma6/              # KDE Plasma 6 Plasmoid (QML + Kirigami)
+│   └── macos/                    # macOS SwiftUI MenuBarExtra app
 │
 ├── config/                       # Embedded standard catalogs (embed.FS)
 │   ├── permissions.json          # Categorized catalog of pre-approved commands
 │   ├── mcp.json                  # Declarative catalog of standard MCP servers & requirements
 │   ├── profiles.json             # Cognitive model tiering profiles (carbon-flash, argon-flash, neon-high, helium-high, hydrogen-high, flash-high, opus-flash, sonnet-flash)
 │   ├── quota.json                # Quota thresholds, provider groups, and routing fallbacks
+│   ├── roles.json                # Portable core multi-agent roles and harness tier bindings
 │   └── settings.default.json     # Standard baseline preferences
 │
 ├── harness/                      # Harness-level governance, lifecycle hooks, and plugins
+│   ├── adapters/                 # Harness-specific adapter assets and workflows (e.g. antigravity)
 │   ├── plugins/                  # Standard harness plugins
 │   │   ├── autonomous-orchestrator/ # Multi-model orchestration (Carbon/Argon/Neon/Helium/Hydrogen) & Headroom CCR
 │   │   └── quota-guardian/       # Quota telemetry, fallback routing, and wrap-up gate
 │   ├── hooks/                    # Standard lifecycle hooks configuration
+│   ├── roles/                    # Canonical portable role briefs (code-worker, test-verifier, reviewers)
 │   ├── rules/                    # Universal agent directives (AGENTS.md)
 │   └── skills/                   # Harness operational skills
 │
 ├── project/                      # Reusable cross-project skills, tools, and scaffolding templates
-│   ├── skills/                   # Consolidated engineering & ML skills (timeseries-ml, feature-engineering, etc.)
-│   ├── tools/                    # Reusable project utility scripts
+│   ├── skills/                   # Consolidated engineering & ML skills (multi-agent-delivery, design-review-panel, timeseries-ml, feature-engineering, etc.)
+│   ├── tools/                    # Reusable project utility scripts (including design_panel_consensus.py)
 │   └── templates/                # Project scaffolding templates (AGENTS.md, project-GEMINI.md, hooks.json)
 │
 └── docs/                         # Comprehensive documentation
@@ -503,7 +517,9 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
         ├── 0011-git-tree-management-and-worktree-isolation.md
         ├── 0012-wake-lock-and-visual-state.md
         ├── 0013-dock-based-caffeine-hud-and-visual-design.md
-        └── 0014-system-tray-caffeine-architecture.md
+        ├── 0014-system-tray-caffeine-architecture.md
+        ├── 0015-os-native-caffeine-applets.md
+        └── 0016-portable-multi-agent-governance-and-harness-adapters.md
 ```
 
 ---

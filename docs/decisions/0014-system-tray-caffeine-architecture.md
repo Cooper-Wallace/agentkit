@@ -1,7 +1,7 @@
 # ADR 0014: Rich Pure-Go Native System Tray Caffeine Architecture
 
 ## Status
-Accepted (Supersedes ADR 0013 presentation layer)
+Superseded by [ADR 0015](0015-os-native-caffeine-applets.md) (Initially accepted, superseding ADR 0013's presentation layer; pure-Go `cli/internal/tray` / `agentkit caffeine tray` has been retired and removed in favor of OS-native applets backed by `agentkit caffeine daemon`)
 
 ## Date
 2026-12-10

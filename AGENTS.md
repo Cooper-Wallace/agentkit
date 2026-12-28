@@ -14,21 +14,29 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 ├── LICENSE                   # MIT License
 ├── install.sh                # Builds and installs static binary to ~/.local/bin/agentkit
 │
-├── cmd/
-│   └── agentkit/             # Primary Go 1.23+ CLI tool (audit, apply, diff, snapshot, template, profile, quota, hook, caffeine, wake, sleep, vault, dag)
+├── cli/
+│   ├── cmd/
+│   │   └── agentkit/         # Primary Go 1.23+ CLI tool (audit, apply, diff, snapshot, template, profile, quota, hook, caffeine, wake, sleep, vault, dag)
+│   └── internal/             # Core internal Go packages (appconfig, applet, apply, audit, autostart, caffeine, catalog, dag, diff, harness, hook, quota, server, template, vault)
 │
-├── internal/                 # Core internal Go packages (apply, audit, caffeine, dag, diff, hook, quota, server, template, tray, vault)
+├── applets/                  # Embedded OS-native desktop presentation applets
+│   ├── embed.go              # //go:embed packaging for Plasmoid & SwiftUI assets
+│   ├── kde-plasma6/          # KDE Plasma 6 Plasmoid (QML + Kirigami)
+│   └── macos/                # macOS SwiftUI MenuBarExtra app
 │
 ├── config/
 │   ├── permissions.json      # Declarative catalog of pre-approved commands by category
 │   ├── mcp.json              # Standard MCP server configurations and environment requirements
 │   ├── profiles.json         # Cognitive model tiering profiles (carbon-flash, argon-flash, neon-high, helium-high, hydrogen-high, flash-high, opus-flash, sonnet-flash)
 │   ├── quota.json            # Quota thresholds, provider groups, complexity mappings, and fallback chains
+│   ├── roles.json            # Portable core multi-agent roles and harness tier bindings
 │   └── settings.default.json # Baseline configuration defaults (theme, non-workspace access)
 │
 ├── harness/                  # Harness-level governance, lifecycle hooks, and plugins
+│   ├── adapters/             # Harness-specific adapter assets and workflows (e.g. antigravity)
 │   ├── plugins/              # Standard harness plugins
 │   │   ├── autonomous-orchestrator/ # Multi-model cognitive tiering (Carbon/Neon/Helium/Flash) & Headroom CCR
+│   │   │   ├── agents/       # Synced Custom Agent definitions generated from canonical role briefs
 │   │   │   ├── hooks.json    # Subagent delegation, Headroom CCR, git safety gates
 │   │   │   ├── rules/        # Cognitive tiering & zero-prompt discipline rules
 │   │   │   ├── skills/       # 4-phase autonomous feature lifecycle runbook (auto-lifecycle)
@@ -39,12 +47,13 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 │   │   └── wake-lock/        # Sleep inhibition activity hooks (via `agentkit hook notify-wake`)
 │   │       └── hooks.json    # PreInvocation/PreToolUse/Stop wake hooks
 │   ├── hooks/                # Lifecycle hooks configuration
+│   ├── roles/                # Canonical portable role briefs (code-worker, test-verifier, reviewers)
 │   ├── rules/                # Universal agent directives (AGENTS.md)
 │   └── skills/               # Harness operational skills
 │
 ├── project/                  # Reusable cross-project skills, tools, and scaffolding templates
-│   ├── skills/               # Consolidated engineering & ML skills (timeseries-ml, feature-engineering, etc.)
-│   ├── tools/                # Reusable project utility scripts
+│   ├── skills/               # Consolidated engineering & ML skills (multi-agent-delivery, design-review-panel, timeseries-ml, feature-engineering, etc.)
+│   ├── tools/                # Reusable project utility scripts (including design_panel_consensus.py)
 │   └── templates/            # Project scaffolding templates (AGENTS.md, project-GEMINI.md, hooks.json)
 │
 └── docs/                     # Documentation suite
@@ -68,7 +77,9 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
         ├── 0011-git-tree-management-and-worktree-isolation.md
         ├── 0012-wake-lock-and-visual-state.md
         ├── 0013-dock-based-caffeine-hud-and-visual-design.md
-        └── 0014-system-tray-caffeine-architecture.md
+        ├── 0014-system-tray-caffeine-architecture.md
+        ├── 0015-os-native-caffeine-applets.md
+        └── 0016-portable-multi-agent-governance-and-harness-adapters.md
 ```
 
 ---
@@ -100,7 +111,7 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
      - Partition tasks across concurrent subagents operating on strictly disjoint file sets for race-free parallel execution.
 
 4. **Strict Test Coverage & Guarded Failure Standards**:
-   - Any modifications to the permission catalog, parser, merger, profiles, quota logic, hook handlers, or audit engine must be accompanied by updated Go unit tests (`cmd/agentkit/*_test.go`, `internal/**/*_test.go`).
+   - Any modifications to the permission catalog, parser, merger, profiles, quota logic, hook handlers, or audit engine must be accompanied by updated Go unit tests (`cli/cmd/agentkit/*_test.go`, `cli/internal/**/*_test.go`).
    - **Guarded Failure & Safe Degrade Coverage**: Every feature or bugfix test suite must include at least one guarded failure, validation rejection, or safe degrade-mode test alongside happy-path tests.
    - Run Go tests with `go test -v -race ./...`.
 

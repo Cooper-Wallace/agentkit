@@ -30,7 +30,7 @@ The following lifecycle hooks represent core automation and safety components im
 
 ### C. PreToolUse Quota Guardian & Fallback Router
 - **Lifecycle Event**: `PreToolUse` matching `invoke_subagent`
-- **Command**: `agentkit hook guard-quota` (`internal/hook/`)
+- **Command**: `agentkit hook guard-quota` (`cli/internal/hook/`)
 - **Purpose**: Intercepts subagent delegation calls, checks remaining token quotas via `RetrieveUserQuotaSummary`, dynamically reroutes subagents to fallback model families when quotas fall below 15%, and enforces graceful wrap-up when quotas fall below 5%.
 
 ### D. Stop Quality & Completion Gate
@@ -60,7 +60,7 @@ Standard compression approaches fail in modern harnesses due to two hard constra
 
 ### The Solution: Transparent `PreToolUse` Overwrite
 
-To achieve token compression without violating lifecycle constraints, **`agentkit`** employs the **`PreToolUse` `overwrite` pattern** via `agentkit hook filter-and-wrap` and `agentkit hook headroom-wrap` (`internal/hook/`):
+To achieve token compression without violating lifecycle constraints, **`agentkit`** employs the **`PreToolUse` `overwrite` pattern** via `agentkit hook filter-and-wrap` and `agentkit hook headroom-wrap` (`cli/internal/hook/`):
 
 ```mermaid
 flowchart TD
@@ -127,7 +127,7 @@ The following production plugins are bundled with `agentkit` to govern autonomou
 - **Components & Architecture**:
   - **Hooks**:
     - `PreToolUse` matching `invoke_subagent` -> executes `agentkit hook guard-quota` (timeout: 10s).
-  - **Native Go CLI & Hook Handlers (`cmd/agentkit/` & `internal/hook/`, `internal/quota/`)**:
+  - **Native Go CLI & Hook Handlers (`cli/cmd/agentkit/` & `cli/internal/hook/`, `cli/internal/quota/`)**:
     - `agentkit quota status` / `agentkit quota route`: Interrogates the Antigravity Language Server RPC or local cache, categorizes usage into quota groups, and formats tabular/JSON output for CLI and hooks.
     - `agentkit hook guard-quota`: Intercepts `invoke_subagent` calls. Evaluates task complexity tag (`[complexity: low|med|high]`), checks remaining quota in the target model family, and automatically rewrites the subagent `Model` argument to a healthy fallback family when quota drops below 15%. If all groups drop below 5%, denies execution with `QUOTA WRAP-UP:`.
   - **Configuration (`config/quota.json`)**:
