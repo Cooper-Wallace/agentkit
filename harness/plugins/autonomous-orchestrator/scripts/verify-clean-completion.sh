@@ -21,13 +21,15 @@ else
   INPUT_JSON="$(cat)"
 fi
 
-# Extract terminationReason, workspacePaths, and transcriptPath
+# Extract terminationReason, fullyIdle, workspacePaths, and transcriptPath
 if command -v jq >/dev/null 2>&1; then
   TERM_REASON="$(echo "$INPUT_JSON" | jq -r '.terminationReason // ""' 2>/dev/null || true)"
+  FULLY_IDLE="$(echo "$INPUT_JSON" | jq -r 'if has("fullyIdle") then (.fullyIdle | tostring) else "" end' 2>/dev/null || true)"
   WORKSPACE_PATH="$(echo "$INPUT_JSON" | jq -r '.workspacePaths[0] // ""' 2>/dev/null || true)"
   TRANSCRIPT_PATH="$(echo "$INPUT_JSON" | jq -r '.transcriptPath // ""' 2>/dev/null || true)"
 else
   TERM_REASON="$(python3 -c 'import sys, json; data=json.load(sys.stdin); print(data.get("terminationReason", ""))' <<< "$INPUT_JSON" 2>/dev/null || true)"
+  FULLY_IDLE="$(python3 -c 'import sys, json; data=json.load(sys.stdin); print("" if "fullyIdle" not in data else str(data.get("fullyIdle")).lower())' <<< "$INPUT_JSON" 2>/dev/null || true)"
   WORKSPACE_PATH="$(python3 -c 'import sys, json; paths=json.load(sys.stdin).get("workspacePaths", []); print(paths[0] if paths else "")' <<< "$INPUT_JSON" 2>/dev/null || true)"
   TRANSCRIPT_PATH="$(python3 -c 'import sys, json; data=json.load(sys.stdin); print(data.get("transcriptPath", ""))' <<< "$INPUT_JSON" 2>/dev/null || true)"
 fi
@@ -40,6 +42,13 @@ fi
 # Allow non-standard terminations (e.g. user cancellations, errors, max invocations) to exit cleanly
 if [[ "$TERM_REASON" != "NO_TOOL_CALL" && -n "$TERM_REASON" ]]; then
   echo '{"decision": "stop"}'
+  exit 0
+fi
+
+# Swarm / async subagent awareness: if background subagents, workflows, or swarm workers are still running
+# (fullyIdle == false), allow the parent/coordinator turn to yield cleanly without premature git/test blocks.
+if [[ "$FULLY_IDLE" == "false" ]]; then
+  echo '{"decision": "stop", "reason": "Yielding cleanly while background subagents or swarm workers are active (fullyIdle=false)."}'
   exit 0
 fi
 

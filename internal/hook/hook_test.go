@@ -325,6 +325,82 @@ func TestGuardQuota(t *testing.T) {
 			t.Errorf("expected deny with QUOTA WRAP-UP:, got %+v", respCrit)
 		}
 	})
+
+	t.Run("swarm and run_workflow quota gating and model mapping", func(t *testing.T) {
+		criticalFixture := writeQuotaFixture(t, map[string]any{
+			"groups": []map[string]any{
+				{"displayName": "gemini", "buckets": []map[string]any{{"remainingFraction": 0.01}}},
+				{"displayName": "claude", "buckets": []map[string]any{{"remainingFraction": 0.01}}},
+				{"displayName": "argon", "buckets": []map[string]any{{"remainingFraction": 0.01}}},
+			},
+		})
+		t.Setenv("AGENTKIT_QUOTA_FIXTURE", criticalFixture)
+		t.Setenv("AGENTKIT_QUOTA_CACHE", filepath.Join(t.TempDir(), "cache.json"))
+
+		// 1. Non-spawning swarm actions ALWAYS pass through even at critical quota
+		for _, act := range []string{"status", "models", "kill", "title", "model"} {
+			payload := fmt.Sprintf(`{"toolCall":{"name":"swarm","args":{"action":%q}}}`, act)
+			var out bytes.Buffer
+			GuardQuota([]string{"--test", payload}, nil, &out)
+			var resp guardQuotaResponse
+			_ = json.Unmarshal(out.Bytes(), &resp)
+			if resp.Decision != "allow" {
+				t.Errorf("swarm action %q should always be allowed, got %+v", act, resp)
+			}
+		}
+
+		// 2. swarm add denied at critical quota
+		var outSwarmCrit bytes.Buffer
+		GuardQuota([]string{"--test", `{"toolCall":{"name":"swarm","args":{"action":"add","name":"worker-1","brief":"[complexity: med] build api"}}}`}, nil, &outSwarmCrit)
+		var respSwarmCrit guardQuotaResponse
+		_ = json.Unmarshal(outSwarmCrit.Bytes(), &respSwarmCrit)
+		if respSwarmCrit.Decision != "deny" || !strings.Contains(respSwarmCrit.Reason, "spawning new swarm workers") {
+			t.Errorf("expected swarm add wrap-up deny, got %+v", respSwarmCrit)
+		}
+
+		// 3. run_workflow denied at critical quota
+		var outWfCrit bytes.Buffer
+		GuardQuota([]string{"--test", `{"toolCall":{"name":"run_workflow","args":{"Description":"Design panel"}}}`}, nil, &outWfCrit)
+		var respWfCrit guardQuotaResponse
+		_ = json.Unmarshal(outWfCrit.Bytes(), &respWfCrit)
+		if respWfCrit.Decision != "deny" || !strings.Contains(respWfCrit.Reason, "launching new multi-agent workflows") {
+			t.Errorf("expected run_workflow wrap-up deny, got %+v", respWfCrit)
+		}
+
+		// 4. Healthy quota allows run_workflow without overwrite
+		healthyFixture := writeQuotaFixture(t, map[string]any{
+			"groups": []map[string]any{
+				{"displayName": "gemini", "buckets": []map[string]any{{"remainingFraction": 0.80}}},
+				{"displayName": "claude", "buckets": []map[string]any{{"remainingFraction": 0.80}}},
+				{"displayName": "argon", "buckets": []map[string]any{{"remainingFraction": 0.80}}},
+			},
+		})
+		t.Setenv("AGENTKIT_QUOTA_FIXTURE", healthyFixture)
+		var outWfOk bytes.Buffer
+		GuardQuota([]string{"--test", `{"toolCall":{"name":"run_workflow","args":{"Description":"Design panel"}}}`}, nil, &outWfOk)
+		var respWfOk guardQuotaResponse
+		_ = json.Unmarshal(outWfOk.Bytes(), &respWfOk)
+		if respWfOk.Decision != "allow" || len(respWfOk.Overwrite) > 0 {
+			t.Errorf("expected plain allow for healthy run_workflow, got %+v", respWfOk)
+		}
+
+		// 5. Degraded gemini reroutes swarm add to lowercase "model" display name (not "Model" / "pro")
+		geminiDegraded := writeQuotaFixture(t, map[string]any{
+			"groups": []map[string]any{
+				{"displayName": "gemini", "buckets": []map[string]any{{"remainingFraction": 0.08, "resetTime": "2026-12-28T20:00:00Z"}}},
+				{"displayName": "argon", "buckets": []map[string]any{{"remainingFraction": 0.85}}},
+				{"displayName": "claude", "buckets": []map[string]any{{"remainingFraction": 0.85}}},
+			},
+		})
+		t.Setenv("AGENTKIT_QUOTA_FIXTURE", geminiDegraded)
+		var outSwarmReroute bytes.Buffer
+		GuardQuota([]string{"--test", `{"modelName":"Gemini Neon (High)","toolCall":{"name":"swarm","args":{"action":"add","name":"w1","model":"Gemini Helium (High)","brief":"implement parser"}}}`}, nil, &outSwarmReroute)
+		var respSwarmReroute guardQuotaResponse
+		_ = json.Unmarshal(outSwarmReroute.Bytes(), &respSwarmReroute)
+		if respSwarmReroute.Decision != "allow" || respSwarmReroute.Overwrite["model"] != "Gemini Carbon (High)" {
+			t.Errorf("expected swarm lowercase model overwrite to Gemini Carbon (High), got %+v", respSwarmReroute)
+		}
+	})
 }
 
 func TestNotifyWake(t *testing.T) {
