@@ -393,3 +393,68 @@ func TestApplyAntigravityAppGovernance(t *testing.T) {
 		t.Errorf("expected error for unsupported harness")
 	}
 }
+
+func TestApplySyncsCustomAgentsFromPortableRoles(t *testing.T) {
+	tempDir := t.TempDir()
+	homeDir := filepath.Join(tempDir, "home")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	pluginsDir := filepath.Join(geminiDir, "config", "plugins")
+	rolesSrc := filepath.Join(tempDir, "roles_src")
+	if err := os.MkdirAll(rolesSrc, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rolesSrc, "code-worker.md"), []byte("# Code Worker\nDo focused work.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rolesSrc, "codebase-scout.md"), []byte("# Scout\nRead-only mapping.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Dry-run reports rendered agents without creating files
+	dryRes, err := Apply(ApplyOptions{
+		SettingsPath: filepath.Join(geminiDir, "antigravity-cli", "settings.json"),
+		GeminiDir:    geminiDir,
+		PluginsDir:   pluginsDir,
+		RolesSrcDir:  rolesSrc,
+		HomeDir:      homeDir,
+		NoMCP:        true,
+		DryRun:       true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run Apply failed: %v", err)
+	}
+	if len(dryRes.RenderedAgents) != 2 {
+		t.Errorf("expected 2 rendered agents in dry-run, got %v", dryRes.RenderedAgents)
+	}
+	if _, err := os.Stat(filepath.Join(pluginsDir, "autonomous-orchestrator", "agents", "code-worker.md")); !os.IsNotExist(err) {
+		t.Errorf("dry-run must not write Custom Agent files")
+	}
+
+	// 2. Real Apply writes rendered Custom Agent files with Antigravity YAML frontmatter
+	res, err := Apply(ApplyOptions{
+		SettingsPath: filepath.Join(geminiDir, "antigravity-cli", "settings.json"),
+		GeminiDir:    geminiDir,
+		PluginsDir:   pluginsDir,
+		RolesSrcDir:  rolesSrc,
+		HomeDir:      homeDir,
+		NoMCP:        true,
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	if len(res.RenderedAgents) != 2 {
+		t.Errorf("expected 2 rendered agents, got %v", res.RenderedAgents)
+	}
+
+	cwPath := filepath.Join(pluginsDir, "autonomous-orchestrator", "agents", "code-worker.md")
+	cwBytes, err := os.ReadFile(cwPath)
+	if err != nil {
+		t.Fatalf("expected rendered code-worker.md at %s: %v", cwPath, err)
+	}
+	cwText := string(cwBytes)
+	for _, want := range []string{"name: code-worker", "model: flash", "subagent: true", "# Code Worker"} {
+		if !strings.Contains(cwText, want) {
+			t.Errorf("expected %q in rendered Custom Agent:\n%s", want, cwText)
+		}
+	}
+}
