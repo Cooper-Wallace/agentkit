@@ -276,12 +276,12 @@ func InitWithOptions(opts InitOptions) error {
 
 	// 3. Root notes
 	rootNotes := map[string]string{
-		filepath.Join(resolved, "Dashboard.md"):                         getDashboardTemplate(),
-		filepath.Join(resolved, "User-Input", "README.md"):               getUserInputReadmeTemplate(),
-		filepath.Join(resolved, "Architecture", "00-Overview.md"):       getArchitectureOverviewTemplate(),
-		filepath.Join(resolved, "Architecture", "contracts.md"):         getArchitectureContractsTemplate(),
+		filepath.Join(resolved, "Dashboard.md"):                           getDashboardTemplate(),
+		filepath.Join(resolved, "User-Input", "README.md"):                getUserInputReadmeTemplate(),
+		filepath.Join(resolved, "Architecture", "00-Overview.md"):         getArchitectureOverviewTemplate(),
+		filepath.Join(resolved, "Architecture", "contracts.md"):           getArchitectureContractsTemplate(),
 		filepath.Join(resolved, "Architecture", "decisions", "README.md"): getArchitectureDecisionsReadmeTemplate(),
-		filepath.Join(resolved, "Sessions", "README.md"):                 getSessionsReadmeTemplate(),
+		filepath.Join(resolved, "Sessions", "README.md"):                  getSessionsReadmeTemplate(),
 	}
 	for p, c := range rootNotes {
 		_ = writeNoteIfMissing(p, c)
@@ -291,7 +291,9 @@ func InitWithOptions(opts InitOptions) error {
 	initialProjects := []string{
 		"agentkit",
 		"repokit",
-		"riced-kubuntu-os",
+		"riced-linux",
+		"server-setup",
+		"toolkit",
 		"workstation-setup",
 		"augurs-bazaar",
 		"augurs-saber",

@@ -69,12 +69,12 @@ Expected output:
 
 ---
 
-## 3. Integration with RKO (`riced-kubuntu-os`)
+## 3. Integration with `riced-linux`
 
-For Kubuntu systems managed by `riced-kubuntu-os`, `agentkit` standardization can be invoked directly within the bootstrap sequence:
+For desktop systems managed by `riced-linux`, `agentkit` standardization can be invoked directly within the bootstrap sequence:
 
 ```bash
-# In riced-kubuntu-os/scripts/03-dotfiles.sh:
+# In riced-linux/scripts/03-dotfiles.sh:
 if [ -d "$HOME/Projects/agentkit" ]; then
     echo "Applying agentkit standards..."
     python3 "$HOME/Projects/agentkit/bin/agentkit" apply

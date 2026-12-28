@@ -163,7 +163,7 @@ When synthesizing architecture diagrams for the 4-layer workstation stack, agent
       "y": 60,
       "width": 800,
       "height": 160,
-      "text": "## Layer 0: riced-kubuntu-os (RKO)\n- **Scope**: Kubuntu OS packages, KDE Plasma 6 desktop styling, system-level dotfiles\n- **Role**: Base OS foundation and hardware-level environment",
+      "text": "## Layer 0: riced-linux\n- **Scope**: Kubuntu LTS & Bazzite Desktop packages, KDE Plasma 6 styling, shared dotfiles\n- **Role**: Base desktop OS foundation and hardware-level environment",
       "color": "1"
     },
     {

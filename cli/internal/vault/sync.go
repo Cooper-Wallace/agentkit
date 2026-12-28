@@ -70,7 +70,9 @@ func Sync(vaultPath string, project string, dryRun bool, noPush bool) (SyncResul
 			targetProjects = []string{
 				"agentkit",
 				"repokit",
-				"riced-kubuntu-os",
+				"riced-linux",
+				"server-setup",
+				"toolkit",
 				"workstation-setup",
 				"augurs-bazaar",
 				"augurs-saber",

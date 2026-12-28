@@ -100,7 +100,7 @@ Example Diagnostic Output:
 ## 4. Cross-Repository Memory & AST Token Optimization
 
 In the 4-layer workstation stack:
-- **Layer 0**: `riced-kubuntu-os` (RKO)
+- **Layer 0**: `riced-linux` (desktops) & `server-setup` (headless servers)
 - **Layer 1**: `workstation-setup`
 - **Layer 2**: `agentkit` (CLI: `agentkit` / `ak`)
 - **Layer 3**: `repokit`

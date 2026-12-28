@@ -32,8 +32,10 @@ SORT file.name ASC
 
 - [[Projects/agentkit|agentkit]] — Layer 2: Agent Harness Governance & Directive Standards
 - [[Projects/repokit|repokit]] — Layer 3: GitHub Governance, Squash Merges & PR Automation
-- [[Projects/riced-kubuntu-os|riced-kubuntu-os]] — Layer 0: Kubuntu OS Packages & KDE Plasma System Config
+- [[Projects/riced-linux|riced-linux]] — Layer 0: Multi-Distro OS Packages (Kubuntu / Bazzite) & KDE Plasma System Config
+- [[Projects/server-setup|server-setup]] — Layer 0 (Servers): Headless Ubuntu Server LTS Provisioner
 - [[Projects/workstation-setup|workstation-setup]] — Layer 1: Developer Toolchains & Environment Bridging
+- [[Projects/toolkit|toolkit]] — Polyglot Local Developer & QOL CLI Suite
 - [[Projects/augurs-bazaar|augurs-bazaar]] — Cross-exchange prediction market trading platform
 - [[Projects/augurs-saber|augurs-saber]] — Algorithmic execution & market making engine
 
@@ -104,7 +106,7 @@ updated_by: agentkit
 
 > [!info] 4-Layer Workstation Stack
 > The developer workstation environment is strictly partitioned into 4 distinct layers:
-> - **Layer 0**: [[Projects/riced-kubuntu-os|riced-kubuntu-os]] (OS packages, KDE Plasma dotfiles)
+> - **Layer 0**: [[Projects/riced-linux|riced-linux]] (desktops) & [[Projects/server-setup|server-setup]] (headless servers)
 > - **Layer 1**: [[Projects/workstation-setup|workstation-setup]] (Language toolchains, shell profiles)
 > - **Layer 2**: [[Projects/agentkit|agentkit]] (Agent harness standards, permissions, quota governance)
 > - **Layer 3**: [[Projects/repokit|repokit]] (GitHub governance, squash merges, semantic checks)
@@ -142,8 +144,10 @@ updated_by: agentkit
 ## 3. Tooling & Ecosystem Links
 - [[Projects/agentkit|agentkit]]
 - [[Projects/repokit|repokit]]
-- [[Projects/riced-kubuntu-os|riced-kubuntu-os]]
+- [[Projects/riced-linux|riced-linux]]
+- [[Projects/server-setup|server-setup]]
 - [[Projects/workstation-setup|workstation-setup]]
+- [[Projects/toolkit|toolkit]]
 `, todayISO)
 }
 
@@ -200,7 +204,7 @@ var knownProjects = map[string]projectMetaInfo{
 		Desc:     "Layer 2: Agent Harness Governance & Directive Standards",
 		LongDesc: "Audits, enforces, and standardizes harness-agnostic AI agent permissions, directives, cognitive model profiles, and quota governance across workstations.",
 		Layer:    "Layer 2 (Agent Harness Governance)",
-		Siblings: "[[Projects/riced-kubuntu-os|riced-kubuntu-os]] (Layer 0), [[Projects/workstation-setup|workstation-setup]] (Layer 1), [[Projects/repokit|repokit]] (Layer 3)",
+		Siblings: "[[Projects/riced-linux|riced-linux]] (Layer 0), [[Projects/workstation-setup|workstation-setup]] (Layer 1), [[Projects/repokit|repokit]] (Layer 3)",
 		Tasks: []string{
 			"Maintain pre-approved permissions catalog",
 			"Enforce quota guardian thresholds and fallback routing",
@@ -219,16 +223,38 @@ var knownProjects = map[string]projectMetaInfo{
 			"Enforce Conventional Commits 1.0.0 squash merge titles",
 		},
 	},
-	"riced-kubuntu-os": {
-		Tags:     []string{"project", "layer-0", "riced-kubuntu-os"},
-		Title:    "riced-kubuntu-os",
-		Desc:     "Layer 0: Kubuntu OS Packages & KDE Plasma System Config",
-		LongDesc: "Manages Kubuntu base packages, KDE Plasma 6 configurations, and system-level dotfiles.",
-		Layer:    "Layer 0 (Base Operating System)",
-		Siblings: "[[Projects/workstation-setup|workstation-setup]] (Layer 1)",
+	"riced-linux": {
+		Tags:     []string{"project", "layer-0", "riced-linux"},
+		Title:    "riced-linux",
+		Desc:     "Layer 0: Multi-Distro Desktop OS Packages (Kubuntu / Bazzite) & KDE Plasma Config",
+		LongDesc: "Manages Kubuntu LTS and Bazzite Desktop profiles, KDE Plasma 6 configurations, and shared dotfiles.",
+		Layer:    "Layer 0 (Base Operating System — Desktops)",
+		Siblings: "[[Projects/server-setup|server-setup]] (Layer 0 Servers), [[Projects/workstation-setup|workstation-setup]] (Layer 1)",
 		Tasks: []string{
 			"Maintain declarative package manifests",
 			"Sync KDE Plasma configuration snapshots",
+		},
+	},
+	"server-setup": {
+		Tags:     []string{"project", "layer-0", "server-setup"},
+		Title:    "server-setup",
+		Desc:     "Layer 0 (Servers): Headless Ubuntu Server LTS Provisioner",
+		LongDesc: "Security-first, idempotent, headless-only provisioning for Ubuntu Server LTS hosts.",
+		Layer:    "Layer 0 (Headless Server Infrastructure)",
+		Siblings: "[[Projects/riced-linux|riced-linux]] (Layer 0 Desktops), [[Projects/repokit|repokit]] (Layer 3)",
+		Tasks: []string{
+			"Maintain minimal headless APT manifests and SSH/UFW hardening",
+		},
+	},
+	"toolkit": {
+		Tags:     []string{"project", "utilities", "toolkit"},
+		Title:    "toolkit",
+		Desc:     "Polyglot Local Developer & QOL CLI Suite",
+		LongDesc: "Zero-dependency Go manager CLI orchestrating isolated per-tool runtimes under tools/<name>/.",
+		Layer:    "Utilities Layer",
+		Siblings: "[[Projects/workstation-setup|workstation-setup]] (Layer 1), [[Projects/repokit|repokit]] (Layer 3)",
+		Tasks: []string{
+			"Maintain isolated polyglot tool manifests and CLI utilities",
 		},
 	},
 	"workstation-setup": {
@@ -237,7 +263,7 @@ var knownProjects = map[string]projectMetaInfo{
 		Desc:     "Layer 1: Developer Toolchains & Environment Bridging",
 		LongDesc: "Configures language runtimes (Node.js, Python, uv), shell profiles (~/.profile, ~/.bashrc), keyrings, and environment bridging.",
 		Layer:    "Layer 1 (Developer Toolchains)",
-		Siblings: "[[Projects/riced-kubuntu-os|riced-kubuntu-os]] (Layer 0), [[Projects/agentkit|agentkit]] (Layer 2)",
+		Siblings: "[[Projects/riced-linux|riced-linux]] (Layer 0), [[Projects/agentkit|agentkit]] (Layer 2)",
 		Tasks: []string{
 			"Manage developer SDK and CLI installations",
 			"Provide idempotent bootstrap and setup scripts",
