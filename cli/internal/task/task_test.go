@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -503,5 +505,137 @@ func TestImportIssueAndCanvasCycleRejection(t *testing.T) {
 	}
 	if _, err := RenderCanvas("demo", cyclic); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("expected RenderCanvas cycle error, got: %v", err)
+	}
+}
+
+func TestAddNoteUpdateAndPathOverlapCoverage(t *testing.T) {
+	vaultDir := t.TempDir()
+	store := NewStore(vaultDir)
+
+	tk, _, err := store.AddTask(&Task{
+		Project:    "demo",
+		Title:      "Base task",
+		Type:       TypeChore,
+		Complexity: ComplexityMed,
+		Files:      []string{"cli/internal/task/*.go"},
+	})
+	if err != nil {
+		t.Fatalf("AddTask failed: %v", err)
+	}
+
+	// AddNote happy path
+	updated, err := store.AddNote("demo", tk.ID, "", "First progress note")
+	if err != nil || len(updated.Notes) != 1 || updated.Notes[0].Body != "First progress note" {
+		t.Fatalf("AddNote failed: %+v err=%v", updated, err)
+	}
+	updated, err = store.AddNote("demo", tk.ID, "worker-b", "Second note")
+	if err != nil || len(updated.Notes) != 2 || updated.Notes[1].Author != "worker-b" {
+		t.Fatalf("second AddNote failed: %+v err=%v", updated, err)
+	}
+
+	// AddNote guarded failures
+	if _, err := store.AddNote("demo", tk.ID, "worker-b", "   "); err == nil {
+		t.Fatalf("expected empty note rejection")
+	}
+	if _, err := store.AddNote("demo", "ak-doesnotexist", "worker-b", "hello"); err == nil {
+		t.Fatalf("expected missing task rejection on AddNote")
+	}
+
+	// UpdateTask across fields + guarded failures
+	newTitle := "Updated title"
+	newDesc := "Updated description"
+	newPriority := 1
+	newStatus := StatusBlocked
+	newComplexity := ComplexityHigh
+	newType := TypeFeature
+	newBranch := "feat/demo"
+	newPR := "https://github.com/Cooper-Wallace/agentkit/pull/36"
+	newSHA := "deadbeef"
+	u, err := store.UpdateTask("demo", tk.ID, UpdateOptions{
+		Title:          &newTitle,
+		Description:    &newDesc,
+		Priority:       &newPriority,
+		Status:         &newStatus,
+		Complexity:     &newComplexity,
+		Type:           &newType,
+		Labels:         []string{"p1", "task"},
+		Files:          []string{"cli/internal/task/store.go"},
+		ReplaceFiles:   true,
+		ACIDs:          []string{"AC-TASK-1"},
+		KnowledgeLinks: []string{"[[Architecture/contracts]]"},
+		Branch:         &newBranch,
+		PRURL:          &newPR,
+		CommitSHA:      &newSHA,
+	})
+	if err != nil || u.Title != newTitle || u.Status != StatusBlocked || len(u.Labels) != 2 || u.Branch != newBranch {
+		t.Fatalf("UpdateTask failed: %+v err=%v", u, err)
+	}
+
+	badStatus := Status("invalid")
+	if _, err := store.UpdateTask("demo", tk.ID, UpdateOptions{Status: &badStatus}); err == nil {
+		t.Fatalf("expected UpdateTask to reject invalid status")
+	}
+	if _, err := store.UpdateTask("demo", "ak-missing", UpdateOptions{Title: &newTitle}); err == nil {
+		t.Fatalf("expected UpdateTask to reject missing task")
+	}
+
+	// ValidateProjectName & ValidateTaskType guarded checks
+	for _, badProj := range []string{"", "../escape", "a/b", "a\\b", "."} {
+		if err := ValidateProjectName(badProj); err == nil {
+			t.Errorf("expected ValidateProjectName(%q) to fail", badProj)
+		}
+	}
+	for _, typ := range []TaskType{TypeEpic, TypeFeature, TypeBug, TypeChore, TypeTask} {
+		if err := ValidateTaskType(typ); err != nil {
+			t.Errorf("expected valid type %q, got %v", typ, err)
+		}
+	}
+	if err := ValidateTaskType(TaskType("unknown")); err == nil {
+		t.Errorf("expected invalid TaskType rejection")
+	}
+
+	// pathsOverlap edge cases (exact, directory prefix, glob, non-overlapping)
+	overlapCases := []struct {
+		a, b string
+		want bool
+	}{
+		{"cli/internal/task/store.go", "cli/internal/task/store.go", true},
+		{"cli/internal/task", "cli/internal/task/store.go", true},
+		{"cli/internal/task/store.go", "cli/internal/task/", true},
+		{"cli/internal/task/*.go", "cli/internal/task/store.go", true},
+		{"cli/internal/task/store.go", "cli/internal/task/*.go", true},
+		{"cli/internal/task/*.go", "cli/internal/task/sub/a.go", true},
+		{"cli/internal/task/store.go", "cli/internal/hook/guard.go", false},
+		{"cli/internal/task", "cli/internal/task2/file.go", false},
+		{"", "cli/internal/task/store.go", false},
+	}
+	for _, tc := range overlapCases {
+		if got := pathsOverlap(tc.a, tc.b); got != tc.want {
+			t.Errorf("pathsOverlap(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+func TestDetectRepoContextAndSpawnDetached(t *testing.T) {
+	// Non-git directory returns folder name and IsGitRepo == false
+	plainDir := t.TempDir()
+	rc := DetectRepoContext(plainDir)
+	if rc.IsGitRepo || rc.Project == "" || rc.GitHubRepo != "" {
+		t.Fatalf("expected non-git RepoContext, got %+v", rc)
+	}
+
+	// Temp git repository with GitHub remote
+	gitDir := t.TempDir()
+	if err := exec.Command("git", "-C", gitDir, "init").Run(); err == nil {
+		_ = exec.Command("git", "-C", gitDir, "remote", "add", "origin", "https://github.com/Cooper-Wallace/demo.repo.git").Run()
+		grc := DetectRepoContext(gitDir)
+		if !grc.IsGitRepo || grc.GitHubRepo != "Cooper-Wallace/demo.repo" || grc.Project != "demo.repo" {
+			t.Fatalf("unexpected git RepoContext: %+v", grc)
+		}
+	}
+
+	// Missing binary fails cleanly in SpawnDetachedSync
+	if err := SpawnDetachedSync(filepath.Join(plainDir, "nonexistent-binary-xyz"), "demo", "org/demo", plainDir); err == nil {
+		t.Fatalf("expected SpawnDetachedSync to fail for missing binary")
 	}
 }
