@@ -11,9 +11,10 @@ All `invoke_subagent` prompts MUST include the standard tag `[complexity: low|me
 - `med`: Routes to `flash` (Gemini group; shared with Orchestrator (Neon), Gemini Neon, Gemini Helium, and Gemini Hydrogen — replacing retired Gemini 3.8 Flash).
 - `high`: Escalates to `pro` (Gemini Carbon / Gemini Argon group, canonical ID `argon`) when Carbon/Argon quota is healthy (> 15%); otherwise routes to `flash` (Gemini group).
 
-## 2. Quota Guard Bypass & Inspection
+## 2. Quota Guard Coverage, Bypass & Inspection
 
-- Pre-flight quota check: `agentkit quota status` or `agentkit quota route --complexity <low|med|high>`.
+- **Intercepted Tools**: `invoke_subagent`, `swarm` (`action: "add"`), and `run_workflow`. Non-spawning `swarm` management actions (`status`, `models`, `kill`, `title`, `model`) always pass through.
+- Pre-flight quota check: `agentkit quota status`, `agentkit quota route --complexity <low|med|high>`, or `agentkit quota resolve-panel --harness <name> --json`.
 - Hook bypass: Set `AGENTKIT_QUOTA_GUARD=0` or `AGENTKIT_QUOTA_GUARD=off` in the environment to disable the `PreToolUse` guard.
 
 ## 3. Strict Denial Adherence on Quota Wrap-Up

@@ -40,9 +40,9 @@ Commands:
   profile [show|switch <name>]
       Inspect or switch the active multi-model cognitive orchestration profile.
 
-  quota [status|route --complexity <low|med|high>] [options]
-      Inspect language model quota telemetry or route tasks based on real-time capacity.
-      Options: --json, --file <path>
+  quota [status|route --complexity <low|med|high>|resolve-panel] [options]
+      Inspect language model quota telemetry, route tasks, or resolve multi-model design review panel seats.
+      Options: --json, --file <path>, --harness <antigravity|antigravity-app|antigravity-cli|claude-code|generic>, --seats <csv>
 
   template [options]
       Scaffold project-level agent directives or lifecycle hooks.
@@ -455,6 +455,8 @@ func runQuota(args []string, stdout, stderr io.Writer) int {
 	subcmd := "status"
 	var complexity string
 	var quotaFile string
+	var harness string
+	var seatsCSV string
 	asJSON := false
 
 	for i := 0; i < len(args); i++ {
@@ -464,6 +466,8 @@ func runQuota(args []string, stdout, stderr io.Writer) int {
 			subcmd = "status"
 		case "route":
 			subcmd = "route"
+		case "resolve-panel":
+			subcmd = "resolve-panel"
 		case "--json":
 			asJSON = true
 		case "--file":
@@ -476,11 +480,25 @@ func runQuota(args []string, stdout, stderr io.Writer) int {
 				i++
 				complexity = args[i]
 			}
+		case "--harness":
+			if i+1 < len(args) {
+				i++
+				harness = args[i]
+			}
+		case "--seats":
+			if i+1 < len(args) {
+				i++
+				seatsCSV = args[i]
+			}
 		default:
 			if strings.HasPrefix(arg, "--complexity=") {
 				complexity = strings.TrimPrefix(arg, "--complexity=")
 			} else if strings.HasPrefix(arg, "--file=") {
 				quotaFile = strings.TrimPrefix(arg, "--file=")
+			} else if strings.HasPrefix(arg, "--harness=") {
+				harness = strings.TrimPrefix(arg, "--harness=")
+			} else if strings.HasPrefix(arg, "--seats=") {
+				seatsCSV = strings.TrimPrefix(arg, "--seats=")
 			}
 		}
 	}
@@ -515,6 +533,33 @@ func runQuota(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, string(data))
 		} else {
 			fmt.Fprintf(stdout, "Model:  %s\nGroup:  %s\nReason: %s\n", res.Model, res.Group, res.Reason)
+		}
+		return 0
+	}
+
+	if subcmd == "resolve-panel" {
+		var seats []string
+		if strings.TrimSpace(seatsCSV) != "" {
+			for _, part := range strings.Split(seatsCSV, ",") {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					seats = append(seats, trimmed)
+				}
+			}
+		}
+		res, err := quota.ResolvePanel(quota.PanelOptions{
+			QuotaFile: quotaFile,
+			Harness:   harness,
+			Seats:     seats,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "Quota resolve-panel error: %v\n", err)
+			return 1
+		}
+		if asJSON {
+			data, _ := json.MarshalIndent(res, "", "  ")
+			fmt.Fprintln(stdout, string(data))
+		} else {
+			fmt.Fprint(stdout, quota.FormatPanelTable(res))
 		}
 		return 0
 	}

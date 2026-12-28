@@ -252,6 +252,39 @@ func TestCLIQuota(t *testing.T) {
 	if code != 1 {
 		t.Errorf("expected exit 1 for quota route without complexity, got %d", code)
 	}
+
+	// Quota resolve-panel text & JSON
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"quota", "resolve-panel", "--harness", "antigravity-app"}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "adversarial-critic") {
+		t.Errorf("quota resolve-panel failed, code=%d, out=%s, err=%s", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"quota", "resolve-panel", "--harness=generic", "--seats=architect,pragmatist", "--json"}, &stdout, &stderr)
+	if code != 0 {
+		t.Errorf("quota resolve-panel --json failed, code=%d, err=%s", code, stderr.String())
+	}
+	var panelJS map[string]interface{}
+	if err := json.Unmarshal(stdout.Bytes(), &panelJS); err != nil {
+		t.Errorf("quota resolve-panel --json invalid JSON: %v", err)
+	}
+
+	// Guarded failure: quota resolve-panel with unsupported harness or unknown seat -> exit 1
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"quota", "resolve-panel", "--harness", "bogus"}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 for unsupported panel harness, got %d", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"quota", "resolve-panel", "--seats", "architect,unknown"}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("expected exit 1 for unknown panel seat, got %d", code)
+	}
 }
 
 func TestCLITemplate(t *testing.T) {

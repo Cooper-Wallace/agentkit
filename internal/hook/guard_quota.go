@@ -185,8 +185,12 @@ func GuardQuota(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
+	var toolName string
 	var callArgs map[string]any
 	if tc, ok := payload["toolCall"].(map[string]any); ok {
+		if name, ok := tc["name"].(string); ok {
+			toolName = strings.TrimSpace(strings.ToLower(name))
+		}
 		if a, ok := tc["args"].(map[string]any); ok {
 			callArgs = a
 		}
@@ -199,13 +203,39 @@ func GuardQuota(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
+	// Swarm management actions that do not spawn new workers (status, models, kill, title, model switch)
+	// must never be blocked by quota gates so coordinators can always inspect or cleanly tear down swarms.
+	if toolName == "swarm" {
+		action := ""
+		if callArgs != nil {
+			if a, ok := callArgs["action"].(string); ok {
+				action = strings.TrimSpace(strings.ToLower(a))
+			}
+		}
+		if action != "add" {
+			writeJSONLine(stdout, guardQuotaResponse{Decision: "allow"})
+			return 0
+		}
+	}
+
+	modelFieldKey := "Model"
 	var originalModel, prompt string
 	if callArgs != nil {
-		if m, ok := callArgs["Model"].(string); ok {
-			originalModel = m
-		}
-		if p, ok := callArgs["Prompt"].(string); ok {
-			prompt = p
+		if toolName == "swarm" {
+			modelFieldKey = "model"
+			if m, ok := callArgs["model"].(string); ok {
+				originalModel = m
+			}
+			if b, ok := callArgs["brief"].(string); ok {
+				prompt = b
+			}
+		} else {
+			if m, ok := callArgs["Model"].(string); ok {
+				originalModel = m
+			}
+			if p, ok := callArgs["Prompt"].(string); ok {
+				prompt = p
+			}
 		}
 	}
 
@@ -246,12 +276,25 @@ func GuardQuota(args []string, stdin io.Reader, stdout io.Writer) int {
 	}
 
 	if allCritical {
+		actionNoun := "delegating new subagents"
+		switch toolName {
+		case "swarm":
+			actionNoun = "spawning new swarm workers"
+		case "run_workflow":
+			actionNoun = "launching new multi-agent workflows"
+		}
 		writeJSONLine(stdout, guardQuotaResponse{
 			Decision: "deny",
-			Reason: "QUOTA WRAP-UP: All model quotas are critically low. Stop delegating new subagents. " +
+			Reason: "QUOTA WRAP-UP: All model quotas are critically low. Stop " + actionNoun + ". " +
 				"Follow the quota-wrapup skill: run test suite, commit WIP to feature branch, " +
 				"write handoff.md, and notify user.",
 		})
+		return 0
+	}
+
+	// run_workflow manages its own internal model routing and budgets; once wrap-up check passes, allow it.
+	if toolName == "run_workflow" {
+		writeJSONLine(stdout, guardQuotaResponse{Decision: "allow"})
 		return 0
 	}
 
@@ -390,12 +433,29 @@ func GuardQuota(args []string, stdin io.Reader, stdout io.Writer) int {
 		if fallbackGroup != "" {
 			groupDesc = fmt.Sprintf(" (%s group)", fallbackGroup)
 		}
-		reason := fmt.Sprintf("Quota degraded for %s (%d%% remaining, resets %s). Rerouted subagent to %s%s.",
-			targetGroup, pct, reset, fallbackModel, groupDesc)
+		reason := fmt.Sprintf("Quota degraded for %s (%d%% remaining, resets %s). Rerouted %s to %s%s.",
+			targetGroup, pct, reset, toolLabel(toolName), fallbackModel, groupDesc)
+
+		if toolName == "swarm" {
+			mapped := mapSwarmModelName(fallbackModel)
+			if mapped == "" {
+				writeJSONLine(stdout, guardQuotaResponse{
+					Decision: "allow",
+					Reason:   reason,
+				})
+				return 0
+			}
+			writeJSONLine(stdout, guardQuotaResponse{
+				Decision:  "allow",
+				Overwrite: map[string]string{modelFieldKey: mapped},
+				Reason:    reason,
+			})
+			return 0
+		}
 
 		writeJSONLine(stdout, guardQuotaResponse{
 			Decision:  "allow",
-			Overwrite: map[string]string{"Model": fallbackModel},
+			Overwrite: map[string]string{modelFieldKey: fallbackModel},
 			Reason:    reason,
 		})
 		return 0
@@ -406,13 +466,49 @@ func GuardQuota(args []string, stdin io.Reader, stdout io.Writer) int {
 		origCompare = "inherit"
 	}
 	if targetModel != origCompare {
+		if toolName == "swarm" {
+			mapped := mapSwarmModelName(targetModel)
+			if mapped == "" {
+				writeJSONLine(stdout, guardQuotaResponse{Decision: "allow"})
+				return 0
+			}
+			writeJSONLine(stdout, guardQuotaResponse{
+				Decision:  "allow",
+				Overwrite: map[string]string{modelFieldKey: mapped},
+			})
+			return 0
+		}
 		writeJSONLine(stdout, guardQuotaResponse{
 			Decision:  "allow",
-			Overwrite: map[string]string{"Model": targetModel},
+			Overwrite: map[string]string{modelFieldKey: targetModel},
 		})
 		return 0
 	}
 
 	writeJSONLine(stdout, guardQuotaResponse{Decision: "allow"})
 	return 0
+}
+
+func toolLabel(toolName string) string {
+	if toolName == "swarm" {
+		return "swarm worker"
+	}
+	return "subagent"
+}
+
+// mapSwarmModelName converts invoke_subagent short aliases (pro, flash, flash_lite, inherit)
+// to Antigravity swarm display names; returns "" when swarm should keep its default coordinator model.
+func mapSwarmModelName(model string) string {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "", "inherit":
+		return ""
+	case "pro":
+		return "Gemini Carbon (High)"
+	case "flash":
+		return "Gemini Helium (High)"
+	case "flash_lite":
+		return "Gemini Helium (Medium)"
+	default:
+		return model
+	}
 }
