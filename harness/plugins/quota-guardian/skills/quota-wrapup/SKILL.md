@@ -81,5 +81,5 @@ Update `$HOME/Documents/AgentVault/Projects/<project>.md` to maintain long-term 
 Notify the user in the conversation summary:
 - The exact reset time (from `agentkit quota status`).
 - Recommended profile or model switch:
-  - If Gemini/Argon is exhausted, suggest switching to Claude profile: `/model opus` or `agentkit apply --model-profile opus-flash`.
+  - If Gemini (Neon/Helium/Hydrogen/Carbon/Argon) is exhausted, suggest switching to Claude fallback: `/model opus` or `agentkit profile switch opus-flash` (or `sonnet-flash`). If Claude is exhausted, suggest switching back to Gemini: `agentkit profile switch neon-high` (or `helium-high`).
 - Path to the generated Obsidian AgentVault handoff note (`$HOME/Documents/AgentVault/Sessions/handoff-YYYY-MM-DD-quota-wrapup.md`) and conversational `handoff.md`.

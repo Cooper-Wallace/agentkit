@@ -1,7 +1,7 @@
 {
   "name": "autonomous-orchestrator",
   "version": "1.1.0",
-  "description": "Enterprise multi-model orchestrator for agentkit enforcing Argon/Opus planning, Flash execution, Headroom CCR token compression, cross-repo persistent memory, and deterministic git gates.",
+  "description": "Enterprise multi-model orchestrator for agentkit enforcing Carbon/Argon/Neon/Opus planning, Helium/Hydrogen/Flash execution, Headroom CCR token compression, cross-repo persistent memory, and deterministic git gates.",
   "harnesses": [
     "antigravity",
     "*"

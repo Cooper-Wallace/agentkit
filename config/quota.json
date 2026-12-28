@@ -25,7 +25,7 @@
       "escalate_to": "pro",
       "group": "gemini",
       "escalate_group": "argon",
-      "use": "cross-module refactors, debugging, security, architecture; pro only for review/architecture/debugging when Argon quota healthy"
+      "use": "cross-module refactors, debugging, security, architecture; pro only for review/architecture/debugging when Carbon/Argon quota healthy"
     }
   },
   "fallbacks": {

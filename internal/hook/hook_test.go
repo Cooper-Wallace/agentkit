@@ -194,6 +194,12 @@ func TestGuardQuota(t *testing.T) {
 			"claude-opus-5-5":              "claude",
 			"gpt-oss-120b":                 "claude",
 			"gemini-4-hydrogen-high":       "gemini",
+			"gemini-helium-high":           "gemini",
+			"Gemini Helium (High)":         "gemini",
+			"helium":                       "gemini",
+			"Gemini Neon (High)":           "gemini",
+			"Gemini Carbon (Medium)":       "argon",
+			"Gemini Hydrogen (High)":       "gemini",
 			"inherit":                      "",
 			"":                             "",
 		}
@@ -272,6 +278,51 @@ func TestGuardQuota(t *testing.T) {
 		}
 		if resp.Decision != "allow" {
 			t.Errorf("expected allow, got %q", resp.Decision)
+		}
+	})
+
+	t.Run("two-group live payload mirrors gemini into argon for degraded reroute and wrapup", func(t *testing.T) {
+		twoGroupDegraded := writeQuotaFixture(t, map[string]any{
+			"groups": []map[string]any{
+				{"displayName": "Gemini Models", "buckets": []map[string]any{{"remainingFraction": 0.10, "resetTime": "2026-12-27T05:00:00Z"}}},
+				{"displayName": "Claude and GPT models", "buckets": []map[string]any{{"remainingFraction": 0.90}}},
+			},
+		})
+		t.Setenv("AGENTKIT_QUOTA_FIXTURE", twoGroupDegraded)
+		t.Setenv("AGENTKIT_QUOTA_CACHE", filepath.Join(t.TempDir(), "cache.json"))
+
+		payload := `{"modelName":"Gemini Neon (High)","toolCall":{"args":{"Model":"flash","Prompt":"Implement feature"}}}`
+		var out bytes.Buffer
+		code := GuardQuota([]string{"--test", payload}, nil, &out)
+		if code != 0 {
+			t.Fatalf("expected exit 0, got %d", code)
+		}
+		var resp guardQuotaResponse
+		if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if resp.Decision != "allow" || resp.Overwrite["Model"] != "inherit" || !strings.Contains(resp.Reason, "(claude group)") {
+			t.Errorf("expected reroute to inherit (claude group) without pro escalation, got %+v", resp)
+		}
+
+		twoGroupCritical := writeQuotaFixture(t, map[string]any{
+			"groups": []map[string]any{
+				{"displayName": "Gemini Models", "buckets": []map[string]any{{"remainingFraction": 0.02}}},
+				{"displayName": "Claude and GPT models", "buckets": []map[string]any{{"remainingFraction": 0.01}}},
+			},
+		})
+		t.Setenv("AGENTKIT_QUOTA_FIXTURE", twoGroupCritical)
+		var outCrit bytes.Buffer
+		codeCrit := GuardQuota([]string{"--test", payload}, nil, &outCrit)
+		if codeCrit != 0 {
+			t.Fatalf("expected exit 0, got %d", codeCrit)
+		}
+		var respCrit guardQuotaResponse
+		if err := json.Unmarshal(outCrit.Bytes(), &respCrit); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if respCrit.Decision != "deny" || !strings.Contains(respCrit.Reason, "QUOTA WRAP-UP:") {
+			t.Errorf("expected deny with QUOTA WRAP-UP:, got %+v", respCrit)
 		}
 	})
 }

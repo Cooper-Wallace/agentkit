@@ -5,13 +5,14 @@
   },
   "profiles": {
     "carbon-flash": {
-      "description": "Gemini 4 Carbon / Orchestrator (Carbon) Root Orchestrator (complex architecture & two-phase plan-execute) -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (Default tier)",
-      "root_model": "Gemini 4 Carbon / Orchestrator (Carbon)",
+      "description": "Gemini Carbon / Orchestrator (Carbon) Root Orchestrator (complex architecture & two-phase plan-execute) -> Gemini Helium / Hydrogen / Neon Worker Subagents (Default tier)",
+      "root_model": "Gemini Carbon / Orchestrator (Carbon)",
       "worker_model": "flash",
       "root_slug": "carbon",
       "quota_fallback": [
         "argon-flash",
         "neon-high",
+        "helium-high",
         "hydrogen-high",
         "flash-high",
         "opus-flash",
@@ -34,12 +35,13 @@
       }
     },
     "argon-flash": {
-      "description": "Gemini 4 Argon / Orchestrator (Argon) Root Orchestrator (complex architecture & two-phase plan-execute) -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (Primary tier)",
-      "root_model": "Gemini 4 Argon / Orchestrator (Argon)",
+      "description": "Gemini Argon / Orchestrator (Argon) Root Orchestrator (complex architecture & two-phase plan-execute) -> Gemini Helium / Hydrogen / Neon Worker Subagents (Enterprise tier)",
+      "root_model": "Gemini Argon / Orchestrator (Argon)",
       "worker_model": "flash",
       "root_slug": "argon",
       "quota_fallback": [
         "neon-high",
+        "helium-high",
         "hydrogen-high",
         "flash-high",
         "opus-flash",
@@ -62,10 +64,39 @@
       }
     },
     "neon-high": {
-      "description": "Gemini 4 Neon (High/XHigh) / Orchestrator (Neon) Root Orchestrator -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (Standard Gemini 4 tier)",
-      "root_model": "Gemini 4 Neon (High) / Orchestrator (Neon)",
+      "description": "Gemini Neon (High/XHigh) / Orchestrator (Neon) Root Orchestrator -> Gemini Helium / Hydrogen / Neon Worker Subagents (Standard Gemini tier)",
+      "root_model": "Gemini Neon (High) / Orchestrator (Neon)",
       "worker_model": "flash",
       "root_slug": "neon-high",
+      "quota_fallback": [
+        "helium-high",
+        "hydrogen-high",
+        "flash-high",
+        "opus-flash",
+        "sonnet-flash"
+      ],
+      "root_reasoning": "high",
+      "complexity_tiers": {
+        "low": {
+          "model": "flash_lite",
+          "use": "file moves/renames, mechanical find-replace, formatting, doc typos, run one command and summarize"
+        },
+        "med": {
+          "model": "flash",
+          "use": "feature code, tests, localized refactors"
+        },
+        "high": {
+          "model": "flash",
+          "escalate_to": "pro",
+          "use": "cross-module refactors, debugging, security, architecture; pro only for review/architecture/debugging when Carbon/Argon quota healthy"
+        }
+      }
+    },
+    "helium-high": {
+      "description": "Gemini Helium (High/XHigh) Root Orchestrator -> Gemini Helium / Hydrogen Worker Subagents (Fast high-efficiency Gemini execution tier & default Orchestrator executor)",
+      "root_model": "Gemini Helium (High)",
+      "worker_model": "flash",
+      "root_slug": "helium-high",
       "quota_fallback": [
         "hydrogen-high",
         "flash-high",
@@ -90,11 +121,12 @@
       }
     },
     "hydrogen-high": {
-      "description": "Gemini 4 Hydrogen (High/XHigh) Root Orchestrator -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (Standard Gemini 4 tier)",
-      "root_model": "Gemini 4 Hydrogen (High)",
+      "description": "Gemini Hydrogen (High/XHigh) Root Orchestrator -> Gemini Helium / Hydrogen Worker Subagents (Standard Gemini tier)",
+      "root_model": "Gemini Hydrogen (High)",
       "worker_model": "flash",
       "root_slug": "hydrogen-high",
       "quota_fallback": [
+        "helium-high",
         "flash-high",
         "opus-flash",
         "sonnet-flash"
@@ -117,11 +149,12 @@
       }
     },
     "flash-high": {
-      "description": "Gemini 3.8 Flash (HIGH reasoning) Root Orchestrator -> Gemini 3.8 Flash Worker Subagents (Standard tier; replaces retired Pro)",
-      "root_model": "Gemini 3.8 Flash (high reasoning)",
+      "description": "Gemini Helium / Hydrogen (High reasoning) Root Orchestrator -> Flash Worker Subagents (Legacy compatibility tier for retired Gemini 3.8 Flash)",
+      "root_model": "Gemini Helium (High)",
       "worker_model": "flash",
       "root_slug": "flash-high",
       "quota_fallback": [
+        "helium-high",
         "opus-flash",
         "sonnet-flash"
       ],
@@ -143,7 +176,7 @@
       }
     },
     "opus-flash": {
-      "description": "Claude Opus 5.5 Root Orchestrator -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (Quota/token limit fallback tier)",
+      "description": "Claude Opus 5.5 Root Orchestrator -> Gemini Helium / Hydrogen / Neon Worker Subagents (Quota/token limit fallback tier)",
       "root_model": "Claude Opus 5.5",
       "worker_model": "flash",
       "root_slug": "opus",
@@ -167,7 +200,7 @@
       }
     },
     "sonnet-flash": {
-      "description": "Claude Sonnet 5.5 Root Orchestrator -> Gemini 4 Neon / Hydrogen / 3.8 Flash Worker Subagents (High-throughput engineering tier)",
+      "description": "Claude Sonnet 5.5 Root Orchestrator -> Gemini Helium / Hydrogen / Neon Worker Subagents (High-throughput engineering tier)",
       "root_model": "Claude Sonnet 5.5",
       "worker_model": "flash",
       "root_slug": "sonnet",

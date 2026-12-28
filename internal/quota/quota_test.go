@@ -436,3 +436,114 @@ func TestQuotaCarbonAndNeonModels(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaHeliumAndUnifiedTwoGroupPayload(t *testing.T) {
+	tempDir := t.TempDir()
+
+	// 1. Happy path: Gemini Helium (High) / gemini-helium-high and Gemini Neon (High) map to gemini,
+	// Gemini Carbon (Medium) maps to argon.
+	happyPath := filepath.Join(tempDir, "helium_carbon_neon.json")
+	happyContent := `{
+		"groups": [
+			{
+				"displayName": "Gemini Helium (High)",
+				"buckets": [{ "bucketId": "gemini-helium-high", "remainingFraction": 0.85 }]
+			},
+			{
+				"displayName": "Gemini Neon (High)",
+				"buckets": [{ "bucketId": "gemini-neon-high", "remainingFraction": 0.75 }]
+			},
+			{
+				"displayName": "Gemini Carbon (Medium)",
+				"buckets": [{ "bucketId": "gemini-carbon-medium", "remainingFraction": 0.60 }]
+			},
+			{
+				"displayName": "Claude and GPT models",
+				"buckets": [{ "bucketId": "claude-opus-5-5", "remainingFraction": 0.90 }]
+			}
+		]
+	}`
+	if err := os.WriteFile(happyPath, []byte(happyContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := resolveGroupID("gemini-helium-high"); got != "gemini" {
+		t.Errorf("expected gemini-helium-high -> gemini, got %q", got)
+	}
+
+	happyStatus, err := Status(happyPath)
+	if err != nil {
+		t.Fatalf("Status happy failed: %v", err)
+	}
+	if happyStatus.Groups["gemini"].RemainingPercent != 75.0 || happyStatus.Groups["gemini"].Status != "healthy" {
+		t.Errorf("expected gemini 75.0%%/healthy, got %+v", happyStatus.Groups["gemini"])
+	}
+	if happyStatus.Groups["argon"].RemainingPercent != 60.0 || happyStatus.Groups["argon"].Status != "healthy" {
+		t.Errorf("expected argon 60.0%%/healthy, got %+v", happyStatus.Groups["argon"])
+	}
+
+	// 2. Live 2-group payload (Gemini Models at 0.10, Claude and GPT models at 0.90, no separate argon group):
+	// argon mirrors gemini (low, 10.0%) and Route(..., "high") falls back to inherit instead of escalating to pro.
+	twoGroupPath := filepath.Join(tempDir, "two_group_low.json")
+	twoGroupContent := `{
+		"groups": [
+			{
+				"displayName": "Gemini Models",
+				"buckets": [{ "bucketId": "gemini-models", "window": "5h", "remainingFraction": 0.10, "resetTime": "2026-12-27T05:00:00Z" }]
+			},
+			{
+				"displayName": "Claude and GPT models",
+				"buckets": [{ "bucketId": "claude-gpt", "window": "weekly", "remainingFraction": 0.90, "resetTime": "2026-12-30T00:00:00Z" }]
+			}
+		]
+	}`
+	if err := os.WriteFile(twoGroupPath, []byte(twoGroupContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	twoStatus, err := Status(twoGroupPath)
+	if err != nil {
+		t.Fatalf("Status two-group failed: %v", err)
+	}
+	if twoStatus.Groups["gemini"].Status != "low" || twoStatus.Groups["gemini"].RemainingPercent != 10.0 {
+		t.Errorf("expected gemini low at 10.0%%, got %+v", twoStatus.Groups["gemini"])
+	}
+	if twoStatus.Groups["argon"].Status != "low" || twoStatus.Groups["argon"].RemainingPercent != 10.0 {
+		t.Errorf("expected argon to mirror gemini (low at 10.0%%), got %+v", twoStatus.Groups["argon"])
+	}
+	if twoStatus.AllCritical || twoStatus.WrapupNeeded {
+		t.Errorf("expected AllCritical/WrapupNeeded false when claude is healthy, got %+v", twoStatus)
+	}
+
+	rHigh, err := Route(twoGroupPath, "high")
+	if err != nil || rHigh.Model != "inherit" || rHigh.Group != "inherit" {
+		t.Errorf("expected high complexity to fall back to inherit on degraded 2-group payload, got %+v, err=%v", rHigh, err)
+	}
+
+	// 3. Guarded critical 2-group payload (Gemini Models at 0.02, Claude and GPT models at 0.01):
+	// argon mirrors critical gemini so AllCritical == true and WrapupNeeded == true.
+	twoGroupCriticalPath := filepath.Join(tempDir, "two_group_critical.json")
+	twoGroupCriticalContent := `{
+		"groups": [
+			{
+				"displayName": "Gemini Models",
+				"buckets": [{ "bucketId": "gemini-models", "remainingFraction": 0.02 }]
+			},
+			{
+				"displayName": "Claude and GPT models",
+				"buckets": [{ "bucketId": "claude-gpt", "remainingFraction": 0.01 }]
+			}
+		]
+	}`
+	if err := os.WriteFile(twoGroupCriticalPath, []byte(twoGroupCriticalContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	critStatus, err := Status(twoGroupCriticalPath)
+	if err != nil {
+		t.Fatalf("Status two-group critical failed: %v", err)
+	}
+	if !critStatus.AllCritical || !critStatus.WrapupNeeded {
+		t.Errorf("expected AllCritical and WrapupNeeded true on critical 2-group payload, got %+v", critStatus)
+	}
+}
