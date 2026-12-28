@@ -25,9 +25,18 @@ else
   MODEL_NAME="$(python3 -c 'import sys, json; print(json.loads(sys.stdin.read() or "{}").get("modelName", ""))' <<< "$INPUT_JSON" 2>/dev/null || true)"
 fi
 
-# 1. Developer bypass override (supports AGY_ALLOW_ROOT_EDIT or AGENTKIT_ALLOW_ROOT_EDIT)
-if [[ "${AGY_ALLOW_ROOT_EDIT:-0}" == "1" || "${AGENTKIT_ALLOW_ROOT_EDIT:-0}" == "1" ]]; then
-  echo '{"decision": "allow", "reason": "Bypassed via AGY_ALLOW_ROOT_EDIT=1 or AGENTKIT_ALLOW_ROOT_EDIT=1"}'
+# 1. Developer bypass override and delegation policy selection
+# AGENTKIT_DELEGATION_POLICY:
+#   - balanced (default): allows worker/execution models (neon, helium, flash, lite, hydrogen, haiku),
+#                         subagents, swarm workers, and post-exit_plan_mode turns to edit directly;
+#                         blocks frontier root orchestrators (Carbon/Argon/Opus/Sonnet).
+#   - strict:             model-agnostic subagent-first mode — blocks ALL standalone root sessions
+#                         (including Neon/Hydrogen) from editing project files directly, allowing only
+#                         subagents, swarm workers, and post-exit_plan_mode execution turns.
+#   - off:                bypasses delegation checks completely.
+DELEGATION_POLICY="$(echo "${AGENTKIT_DELEGATION_POLICY:-balanced}" | tr '[:upper:]' '[:lower:]')"
+if [[ "${AGY_ALLOW_ROOT_EDIT:-0}" == "1" || "${AGENTKIT_ALLOW_ROOT_EDIT:-0}" == "1" || "$DELEGATION_POLICY" == "off" ]]; then
+  echo '{"decision": "allow", "reason": "Bypassed via AGY_ALLOW_ROOT_EDIT/AGENTKIT_ALLOW_ROOT_EDIT or AGENTKIT_DELEGATION_POLICY=off"}'
   exit 0
 fi
 
@@ -51,15 +60,19 @@ if [[ "$TARGET_PATH" == *"/.gemini/"* ]] || \
   exit 0
 fi
 
-# 3. Allow if running inside a Neon / Helium / Flash / Lite / Hydrogen / Haiku subagent or execution model
-MODEL_LOWER="$(echo "$MODEL_NAME" | tr '[:upper:]' '[:lower:]')"
-if [[ "$MODEL_LOWER" == *"neon"* ]] || [[ "$MODEL_LOWER" == *"helium"* ]] || [[ "$MODEL_LOWER" == *"flash"* ]] || [[ "$MODEL_LOWER" == *"lite"* ]] || [[ "$MODEL_LOWER" == *"hydrogen"* ]] || [[ "$MODEL_LOWER" == *"haiku"* ]]; then
-  echo '{"decision": "allow"}'
-  exit 0
+# 3. In balanced (default) policy, allow execution/worker models directly.
+# In strict policy, model family alone does not exempt a root session — it must be a subagent,
+# swarm worker, or post-exit_plan_mode execution phase.
+if [[ "$DELEGATION_POLICY" != "strict" ]]; then
+  MODEL_LOWER="$(echo "$MODEL_NAME" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$MODEL_LOWER" == *"neon"* ]] || [[ "$MODEL_LOWER" == *"helium"* ]] || [[ "$MODEL_LOWER" == *"flash"* ]] || [[ "$MODEL_LOWER" == *"lite"* ]] || [[ "$MODEL_LOWER" == *"hydrogen"* ]] || [[ "$MODEL_LOWER" == *"haiku"* ]]; then
+    echo '{"decision": "allow"}'
+    exit 0
+  fi
 fi
 
-# 4. Check if conversation is a subagent or an active post-exit_plan_mode execution phase via env vars or transcript inspection
-IS_SUBAGENT="${IS_SUBAGENT:-${AGY_IS_SUBAGENT:-0}}"
+# 4. Check if conversation is a subagent, swarm worker, or active post-exit_plan_mode execution phase
+IS_SUBAGENT="${IS_SUBAGENT:-${AGY_IS_SUBAGENT:-${IS_SWARM_WORKER:-0}}}"
 
 if [[ "$IS_SUBAGENT" != "1" && "$IS_SUBAGENT" != "true" && -n "$TRANSCRIPT_PATH" && -f "$TRANSCRIPT_PATH" ]]; then
   TRANSCRIPT_CHECK="$(python3 -c '
@@ -93,7 +106,7 @@ print("EXECUTION_PHASE" if in_execution_phase else first_input)
 
   if [[ "$TRANSCRIPT_CHECK" == "EXECUTION_PHASE" ]]; then
     IS_SUBAGENT=1
-  elif echo "$TRANSCRIPT_CHECK" | grep -Eiq '(\[complexity:[[:space:]]*(low|med|high)\]|You are (Worker|a .* subagent)|<SUBAGENT)'; then
+  elif echo "$TRANSCRIPT_CHECK" | grep -Eiq '(\[complexity:[[:space:]]*(low|med|high)\]|You are (Worker|a .* subagent|a swarm worker)|<SUBAGENT|<SWARM_BRIEF)'; then
     IS_SUBAGENT=1
   fi
 fi
@@ -103,7 +116,10 @@ if [[ "$IS_SUBAGENT" == "1" || "$IS_SUBAGENT" == "true" ]]; then
   exit 0
 fi
 
-# 5. Root Orchestrator Gatekeeping (switchable root orchestrators: Orchestrator (Carbon), Gemini Carbon, Orchestrator (Argon), Gemini Argon, Claude Opus 5.5, Claude Sonnet 5.5)
-# Standalone root orchestrators must never directly edit project source code, tests, or UI files.
+# 5. Root Orchestrator Gatekeeping
+if [[ "$DELEGATION_POLICY" == "strict" ]]; then
+  echo '{"decision": "deny", "reason": "ORCHESTRATOR VIOLATION (AGENTKIT_DELEGATION_POLICY=strict): Root session must not call edit_file/write_file on project files directly outside a post-exit_plan_mode execution phase. Delegate implementation to a worker subagent via invoke_subagent or a /swarm worker."}'
+  exit 0
+fi
 echo '{"decision": "deny", "reason": "ORCHESTRATOR VIOLATION: Root session (Gemini Carbon / Gemini Argon / Claude Opus 5.5 / Claude Sonnet 5.5) must not call edit_file/write_file on project files directly outside a post-exit_plan_mode execution phase. Delegate implementation to a worker subagent via invoke_subagent(Model=\"flash\") or finalize the plan with exit_plan_mode."}'
 exit 0

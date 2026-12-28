@@ -17,7 +17,7 @@ flowchart LR
     P1 --> P2B["Phase 2: Worker B [complexity: low]<br/>(Pure-Edit UI/Docs)"]
     P2A --> P3["Phase 3: Adversarial Review<br/>(Orchestrator (Carbon/Neon) / Gemini Neon / Opus 5.5)"]
     P2B --> P3
-    P3 --> P4["Phase 4: Promotion & Vault Handoff<br/>(PR + Vault + kill_all)"]
+    P3 --> P4["Phase 4: Promotion & Vault Handoff<br/>(PR + Vault + Worker Cleanup)"]
 ```
 
 ### Phase 1: Contract Freeze, Offline Ingestion & Task DAG (Root Orchestrator)
@@ -26,8 +26,9 @@ flowchart LR
    - **Cross-Repo Contracts & Project Context**: Read `$VAULT/Projects/<project>.md` for living architecture constraints and active task status. Query cross-repo contracts, shared schemas, and system boundaries across the 4-layer workstation stack (`riced-kubuntu-os`, `workstation-setup`, `agentkit` [CLI `agentkit`], `repokit`).
    - When inspecting sibling repositories, use `repomix` AST compression (`repomix` MCP or `repomix --compress`) to retrieve structural skeletons without bloating context.
    - Inspect local project files, existing tests, and architecture constraints.
-2. **Quota Headroom Pre-Check**:
-   - Run `agentkit quota status` before freezing large DAG fan-outs to ensure target quota groups (Gemini, Claude, Carbon/Argon) have sufficient headroom (>15%).
+2. **Quota Headroom & Design Panel Pre-Check**:
+   - Run `agentkit quota status` before freezing large DAG or `/swarm` fan-outs to ensure target quota groups (Gemini, Claude, Carbon/Argon) have sufficient headroom (>15%).
+   - For high-complexity or cross-repo architectural decisions, run `agentkit quota resolve-panel --harness antigravity --json` to select diverse healthy reviewer seats before launching a design review panel.
 3. **Draft Plan Artifact**: Create an executable markdown plan in the artifact directory (`brain/<conversation-id>/plan.md`).
    - Define exact files to modify.
    - Define test contracts and acceptance criteria using stable Acceptance Criteria IDs (`AC-<DOMAIN>-<N>`) paired with verification methods (`unit`, `property`, `integration`, `oracle`, `CI`, `manual`), and requiring **Guarded Failure & Safe Degrade Coverage** (every feature or bugfix test suite must include at least one guarded failure, validation rejection, or safe degrade-mode test alongside happy-path tests).
@@ -80,7 +81,7 @@ flowchart LR
    - Author a structured session handoff note to `$HOME/Documents/AgentVault/Sessions/handoff-YYYY-MM-DD-<topic>.md` (or run `agentkit vault handoff --topic <topic>`), detailing completed deliverables, active branch, test verification status, and next steps for offline review.
    - Update the target project knowledge base in `$HOME/Documents/AgentVault/Projects/<project>.md`: check off completed tasks (`- [x]`), record newly discovered backlog items (`- [ ]`), and update the "Current State" summary.
    - If cross-repo contracts or architectural boundaries were modified, update `$VAULT/Architecture/` notes and visual JSON Canvas diagrams (`[[Architecture/Workstation-Stack.canvas]]`).
-3. **Subagent Pool Cleanup**: Terminate all idle worker subagents via `manage_subagents(Action="kill_all")` before finalizing the session.
+3. **Subagent & Worktree Cleanup**: First integrate or cherry-pick all verified worker commits from `share`/`branch` worktrees onto the active feature branch so no work is lost. Then selectively terminate finished ephemeral code workers via `manage_subagents(Action="kill", ConversationIds=[...])` (or `swarm(action="kill", ...)`). Do **not** blindly run `kill_all` when an idle reusable `browser` subagent is open—idle browser subagents cost zero tokens and preserve active tabs for follow-up UI verification.
 4. **Push Feature Branch**:
    ```bash
    git push -u origin feat/<feature-name>

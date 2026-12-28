@@ -1,10 +1,10 @@
 {
   "quota-guardian": {
     "enabled": true,
-    "description": "PreToolUse hook on invoke_subagent for quota monitoring and model routing.",
+    "description": "PreToolUse hook on invoke_subagent, swarm, and run_workflow for quota monitoring, wrap-up gating, and model routing.",
     "PreToolUse": [
       {
-        "matcher": "invoke_subagent",
+        "matcher": "invoke_subagent|swarm|run_workflow",
         "hooks": [
           {
             "type": "command",
