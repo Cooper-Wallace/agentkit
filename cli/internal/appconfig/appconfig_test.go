@@ -215,3 +215,68 @@ func TestReadAndWriteConfigGuardedFailures(t *testing.T) {
 		t.Errorf("backup file missing at %s: %v", backup, err)
 	}
 }
+
+func TestDefaultDataDir(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+
+	t.Setenv("AGENTKIT_DATA_DIR", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	wantDefault := filepath.Join(home, ".local", "share", "agentkit")
+	if got := DefaultDataDir(home); got != wantDefault {
+		t.Errorf("DefaultDataDir default = %q, want %q", got, wantDefault)
+	}
+
+	xdgDir := filepath.Join(t.TempDir(), "xdg-data")
+	t.Setenv("XDG_DATA_HOME", xdgDir)
+	wantXDG := filepath.Join(xdgDir, "agentkit")
+	if got := DefaultDataDir(home); got != wantXDG {
+		t.Errorf("DefaultDataDir with XDG_DATA_HOME = %q, want %q", got, wantXDG)
+	}
+
+	customDir := filepath.Join(t.TempDir(), "custom-agentkit-data")
+	t.Setenv("AGENTKIT_DATA_DIR", customDir)
+	if got := DefaultDataDir(home); got != customDir {
+		t.Errorf("DefaultDataDir with AGENTKIT_DATA_DIR = %q, want %q", got, customDir)
+	}
+}
+
+func TestResolveSourceDir(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+
+	// 1. Neither fromSource nor sourceDir -> empty, nil
+	got, err := ResolveSourceDir(false, "", home)
+	if err != nil || got != "" {
+		t.Errorf("ResolveSourceDir(false, \"\") = (%q, %v), want (\"\", nil)", got, err)
+	}
+
+	// 2. Explicit valid sourceDir
+	srcDir := t.TempDir()
+	got, err = ResolveSourceDir(false, srcDir, home)
+	if err != nil || got != srcDir {
+		t.Errorf("ResolveSourceDir(false, %q) = (%q, %v), want %q", srcDir, got, err, srcDir)
+	}
+
+	// 3. Guarded failure: non-existent sourceDir
+	if _, err := ResolveSourceDir(false, filepath.Join(t.TempDir(), "missing"), home); err == nil {
+		t.Errorf("expected error for missing sourceDir")
+	}
+
+	// 4. --from-source falls back to ~/Projects/agentkit when CWD is not a repo
+	emptyWorkdir := t.TempDir()
+	origWD, _ := os.Getwd()
+	_ = os.Chdir(emptyWorkdir)
+	defer func() { _ = os.Chdir(origWD) }()
+
+	if _, err := ResolveSourceDir(true, "", home); err == nil {
+		t.Errorf("expected error when --from-source has no CWD or ~/Projects/agentkit")
+	}
+
+	repoDir := filepath.Join(home, "Projects", "agentkit")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ResolveSourceDir(true, "", home)
+	if err != nil || got != repoDir {
+		t.Errorf("ResolveSourceDir(true, \"\") = (%q, %v), want %q", got, err, repoDir)
+	}
+}

@@ -66,6 +66,73 @@ func DefaultAppConfigPath(geminiDir string) string {
 	return filepath.Join(geminiDir, "config", "config.json")
 }
 
+// DefaultDataDir returns the managed runtime data directory for agentkit assets.
+// Precedence: $AGENTKIT_DATA_DIR > $XDG_DATA_HOME/agentkit > <homeDir>/.local/share/agentkit.
+func DefaultDataDir(homeDir string) string {
+	if val := strings.TrimSpace(os.Getenv("AGENTKIT_DATA_DIR")); val != "" {
+		return filepath.Clean(val)
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		return filepath.Join(filepath.Clean(xdg), "agentkit")
+	}
+	if homeDir == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			homeDir = h
+		}
+	}
+	return filepath.Join(homeDir, ".local", "share", "agentkit")
+}
+
+// ResolveSourceDir validates --source-dir or resolves a local agentkit source repository
+// when --from-source is requested. Returns ("", nil) when neither is set.
+func ResolveSourceDir(fromSource bool, sourceDir, homeDir string) (string, error) {
+	trimmed := strings.TrimSpace(sourceDir)
+	if trimmed != "" {
+		info, err := os.Stat(trimmed)
+		if err != nil || !info.IsDir() {
+			return "", fmt.Errorf("source directory does not exist: %s", trimmed)
+		}
+		if abs, err := filepath.Abs(trimmed); err == nil {
+			return abs, nil
+		}
+		return filepath.Clean(trimmed), nil
+	}
+	if !fromSource {
+		return "", nil
+	}
+
+	if looksLikeAgentkitSource(".") {
+		if abs, err := filepath.Abs("."); err == nil {
+			return abs, nil
+		}
+		return ".", nil
+	}
+	if homeDir == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			homeDir = h
+		}
+	}
+	defaultRepo := filepath.Join(homeDir, "Projects", "agentkit")
+	if info, err := os.Stat(defaultRepo); err == nil && info.IsDir() {
+		return filepath.Clean(defaultRepo), nil
+	}
+	return "", fmt.Errorf("--from-source specified but no local agentkit source repository found in current directory or %s", defaultRepo)
+}
+
+func looksLikeAgentkitSource(dir string) bool {
+	markers := []string{
+		filepath.Join(dir, "harness", "rules", "AGENTS.md"),
+		filepath.Join(dir, "harness", "plugins"),
+		filepath.Join(dir, "project", "skills"),
+	}
+	for _, m := range markers {
+		if _, err := os.Stat(m); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // ShouldTargetApp determines whether App config operations should run for the given
 // normalized harness, resolved App config path, and whether the path was explicitly set.
 // Under HarnessApp or an explicit path, App is always targeted; under HarnessBoth, App

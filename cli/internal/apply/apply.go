@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cooper-Wallace/agentkit"
 	"github.com/Cooper-Wallace/agentkit/cli/internal/appconfig"
 	"github.com/Cooper-Wallace/agentkit/cli/internal/catalog"
 )
@@ -28,11 +30,15 @@ type ApplyOptions struct {
 	RolesSrcDir         string
 	GlobalDirectivesSrc string
 	ProjectSkillsDir    string
+	DataDir             string
+	FromSource          bool
+	SourceDir           string
 	ModelProfile        string
 	DryRun              bool
 	NoBackup            bool
 	NoMCP               bool
 	NoPlugins           bool
+	ProfileOnly         bool
 	LinkHome            bool
 	HomeDir             string
 }
@@ -40,6 +46,7 @@ type ApplyOptions struct {
 // ApplyResult contains summary of changes made by Apply.
 type ApplyResult struct {
 	Harness             string   `json:"harness"`
+	DataDir             string   `json:"data_dir,omitempty"`
 	SettingsPath        string   `json:"settings_path,omitempty"`
 	AppConfigPath       string   `json:"app_config_path,omitempty"`
 	BackupPath          string   `json:"backup_path,omitempty"`
@@ -172,10 +179,23 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 	targetCLI := appconfig.TargetsCLI(harness)
 	targetApp := appconfig.ShouldTargetApp(harness, appConfigPath, opts.AppConfigPath != "")
 
+	dataDir := strings.TrimSpace(opts.DataDir)
+	if dataDir == "" {
+		dataDir = appconfig.DefaultDataDir(homeDir)
+	}
+	sourceMode := opts.FromSource || strings.TrimSpace(opts.SourceDir) != ""
+	sourceDir, err := appconfig.ResolveSourceDir(opts.FromSource, opts.SourceDir, homeDir)
+	if err != nil {
+		return nil, err
+	}
+
 	res := &ApplyResult{
 		Harness:  harness,
 		DryRun:   opts.DryRun,
 		Messages: []string{},
+	}
+	if !sourceMode {
+		res.DataDir = dataDir
 	}
 	if targetCLI {
 		res.SettingsPath = settingsPath
@@ -400,19 +420,42 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped writing orchestration profile to %s", orchPath))
 	}
 
+	// 4b. Materialize embedded adapters and tools in default self-contained mode
+	if !sourceMode && !opts.ProfileOnly {
+		adaptersDst := filepath.Join(dataDir, "adapters")
+		toolsDst := filepath.Join(dataDir, "tools")
+		if !opts.DryRun {
+			if err := materializeEmbeddedTree("harness/adapters", adaptersDst); err != nil {
+				return nil, fmt.Errorf("materialize embedded adapters: %w", err)
+			}
+			if err := materializeEmbeddedTree("project/tools", toolsDst); err != nil {
+				return nil, fmt.Errorf("materialize embedded tools: %w", err)
+			}
+			res.Messages = append(res.Messages, fmt.Sprintf("Materialized embedded adapters and tools into %s", dataDir))
+		} else {
+			res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Would materialize embedded adapters -> %s and tools -> %s", adaptersDst, toolsDst))
+		}
+	}
+
 	// 5. Global Directives Linking
 	directivesSrc := opts.GlobalDirectivesSrc
-	if directivesSrc == "" {
-		candidates := []string{
-			filepath.Join("harness", "rules", "AGENTS.md"),
-			filepath.Join("rules", "AGENTS.md"),
-			filepath.Join(homeDir, "Projects", "agentkit", "harness", "rules", "AGENTS.md"),
-		}
-		for _, c := range candidates {
-			if info, err := os.Stat(c); err == nil && !info.IsDir() {
-				directivesSrc, _ = filepath.Abs(c)
-				break
+	if directivesSrc == "" && !opts.ProfileOnly {
+		if sourceMode {
+			candidate := filepath.Join(sourceDir, "harness", "rules", "AGENTS.md")
+			if fileExists(candidate) {
+				directivesSrc = candidate
 			}
+		} else {
+			managedDirectives := filepath.Join(dataDir, "rules", "AGENTS.md")
+			if !opts.DryRun {
+				if err := materializeEmbeddedFile("harness/rules/AGENTS.md", managedDirectives, 0644); err != nil {
+					return nil, fmt.Errorf("materialize embedded directives: %w", err)
+				}
+				res.Messages = append(res.Messages, fmt.Sprintf("Materialized embedded directives -> %s", managedDirectives))
+			} else {
+				res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Would materialize embedded directives -> %s", managedDirectives))
+			}
+			directivesSrc = managedDirectives
 		}
 	}
 
@@ -509,19 +552,27 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 	}
 
 	// 7. Standard Plugins Deployment
-	if !opts.NoPlugins {
+	if !opts.NoPlugins && !opts.ProfileOnly {
 		pluginsSrc := opts.PluginsSrcDir
+		embeddedPluginsMode := false
 		if pluginsSrc == "" {
-			candidates := []string{
-				filepath.Join("harness", "plugins"),
-				filepath.Join("plugins"),
-				filepath.Join(homeDir, "Projects", "agentkit", "harness", "plugins"),
-			}
-			for _, c := range candidates {
-				if info, err := os.Stat(c); err == nil && info.IsDir() {
-					pluginsSrc, _ = filepath.Abs(c)
-					break
+			if sourceMode {
+				candidate := filepath.Join(sourceDir, "harness", "plugins")
+				if fileExistsDir(candidate) {
+					pluginsSrc = candidate
 				}
+			} else {
+				embeddedPluginsMode = true
+				managedPlugins := filepath.Join(dataDir, "plugins")
+				if !opts.DryRun {
+					if err := materializeEmbeddedTree("harness/plugins", managedPlugins); err != nil {
+						return nil, fmt.Errorf("materialize embedded plugins: %w", err)
+					}
+					res.Messages = append(res.Messages, fmt.Sprintf("Materialized embedded plugins -> %s", managedPlugins))
+				} else {
+					res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Would materialize embedded plugins -> %s", managedPlugins))
+				}
+				pluginsSrc = managedPlugins
 			}
 		}
 
@@ -530,7 +581,18 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 			pluginsDir = filepath.Join(geminiDir, "config", "plugins")
 		}
 
-		if pluginsSrc != "" && fileExistsDir(pluginsSrc) {
+		if opts.DryRun && embeddedPluginsMode {
+			if entries, err := fs.ReadDir(agentkit.RuntimeAssetsFS, "harness/plugins"); err == nil {
+				for _, entry := range entries {
+					if entry.IsDir() {
+						if _, err := fs.Stat(agentkit.RuntimeAssetsFS, "harness/plugins/"+entry.Name()+"/plugin.json"); err == nil {
+							targetPlugin := filepath.Join(pluginsDir, entry.Name())
+							res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped deploying plugin %s -> %s", entry.Name(), targetPlugin))
+						}
+					}
+				}
+			}
+		} else if pluginsSrc != "" && fileExistsDir(pluginsSrc) {
 			entries, _ := os.ReadDir(pluginsSrc)
 			for _, entry := range entries {
 				if entry.IsDir() {
@@ -550,20 +612,29 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 
 		// 7b. Sync canonical portable roles into Antigravity plugin Custom Agents
 		rolesSrc := opts.RolesSrcDir
+		embeddedRolesMode := false
 		if rolesSrc == "" {
-			candidates := []string{
-				filepath.Join("harness", "roles"),
-				filepath.Join(homeDir, "Projects", "agentkit", "harness", "roles"),
-			}
-			for _, c := range candidates {
-				if info, err := os.Stat(c); err == nil && info.IsDir() {
-					rolesSrc, _ = filepath.Abs(c)
-					break
+			if sourceMode {
+				candidate := filepath.Join(sourceDir, "harness", "roles")
+				if fileExistsDir(candidate) {
+					rolesSrc = candidate
 				}
+			} else {
+				embeddedRolesMode = true
+				managedRoles := filepath.Join(dataDir, "roles")
+				if !opts.DryRun {
+					if err := materializeEmbeddedTree("harness/roles", managedRoles); err != nil {
+						return nil, fmt.Errorf("materialize embedded roles: %w", err)
+					}
+					res.Messages = append(res.Messages, fmt.Sprintf("Materialized embedded roles -> %s", managedRoles))
+				} else {
+					res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Would materialize embedded roles -> %s", managedRoles))
+				}
+				rolesSrc = managedRoles
 			}
 		}
 
-		if rolesSrc != "" && fileExistsDir(rolesSrc) {
+		if (rolesSrc != "" && fileExistsDir(rolesSrc)) || (embeddedRolesMode && opts.DryRun) {
 			if rolesCat, err := catalog.LoadEmbeddedRoles(); err == nil && len(rolesCat.Roles) > 0 {
 				var roleKeys []string
 				for k := range rolesCat.Roles {
@@ -574,8 +645,13 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 				agentsDir := filepath.Join(pluginsDir, "autonomous-orchestrator", "agents")
 				for _, k := range roleKeys {
 					role := rolesCat.Roles[k]
-					briefFile := filepath.Join(rolesSrc, filepath.Base(role.BriefPath))
-					briefBytes, err := os.ReadFile(briefFile)
+					var briefBytes []byte
+					if embeddedRolesMode && opts.DryRun {
+						briefBytes, err = agentkit.RuntimeAssetsFS.ReadFile("harness/roles/" + filepath.Base(role.BriefPath))
+					} else {
+						briefFile := filepath.Join(rolesSrc, filepath.Base(role.BriefPath))
+						briefBytes, err = os.ReadFile(briefFile)
+					}
 					if err != nil {
 						continue
 					}
@@ -600,26 +676,35 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 
 	// 8. Global Skills Registry
 	skillsDir := opts.ProjectSkillsDir
-	if skillsDir == "" {
-		candidates := []string{
-			filepath.Join("project", "skills"),
-			filepath.Join("skills"),
-			filepath.Join(homeDir, "Projects", "agentkit", "project", "skills"),
-		}
-		for _, c := range candidates {
-			if info, err := os.Stat(c); err == nil && info.IsDir() {
-				skillsDir, _ = filepath.Abs(c)
-				break
+	embeddedSkillsMode := false
+	if skillsDir == "" && !opts.ProfileOnly {
+		if sourceMode {
+			candidate := filepath.Join(sourceDir, "project", "skills")
+			if fileExistsDir(candidate) {
+				skillsDir = candidate
 			}
+		} else {
+			embeddedSkillsMode = true
+			managedSkills := filepath.Join(dataDir, "skills")
+			if !opts.DryRun {
+				if err := materializeEmbeddedTree("project/skills", managedSkills); err != nil {
+					return nil, fmt.Errorf("materialize embedded skills: %w", err)
+				}
+				res.Messages = append(res.Messages, fmt.Sprintf("Materialized embedded skills -> %s", managedSkills))
+			} else {
+				res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Would materialize embedded skills -> %s", managedSkills))
+			}
+			skillsDir = managedSkills
 		}
 	}
 
-	if skillsDir != "" && fileExistsDir(skillsDir) {
+	if (skillsDir != "" && fileExistsDir(skillsDir)) || (embeddedSkillsMode && opts.DryRun) {
+		skillsDir = filepath.Clean(skillsDir)
 		skillsPath := filepath.Join(geminiDir, "config", "skills.json")
 		skillsData := map[string]interface{}{"entries": []interface{}{}}
 		if data, err := os.ReadFile(skillsPath); err == nil {
 			var parsed map[string]interface{}
-			if err := json.Unmarshal(data, &parsed); err == nil {
+			if err := json.Unmarshal(data, &parsed); err == nil && parsed != nil {
 				skillsData = parsed
 			}
 		}
@@ -630,19 +715,36 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		}
 
 		alreadyRegistered := false
+		updatedEntries := make([]interface{}, 0, len(entries)+1)
 		for _, e := range entries {
 			if em, ok := e.(map[string]interface{}); ok {
-				if em["path"] == skillsDir {
-					alreadyRegistered = true
-					break
+				p, _ := em["path"].(string)
+				if filepath.Clean(p) == skillsDir {
+					if !alreadyRegistered {
+						em["path"] = skillsDir
+						updatedEntries = append(updatedEntries, em)
+						alreadyRegistered = true
+					}
+					continue
 				}
+				if embeddedSkillsMode && isLegacyRepoSkillsPath(p, homeDir) {
+					if !alreadyRegistered {
+						em["path"] = skillsDir
+						updatedEntries = append(updatedEntries, em)
+						alreadyRegistered = true
+					}
+					continue
+				}
+				updatedEntries = append(updatedEntries, em)
+			} else {
+				updatedEntries = append(updatedEntries, e)
 			}
 		}
 
 		if !alreadyRegistered {
-			entries = append(entries, map[string]interface{}{"path": skillsDir})
-			skillsData["entries"] = entries
+			updatedEntries = append(updatedEntries, map[string]interface{}{"path": skillsDir})
 		}
+		skillsData["entries"] = updatedEntries
 
 		if !opts.DryRun {
 			_ = os.MkdirAll(filepath.Dir(skillsPath), 0755)
@@ -656,6 +758,63 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 
 	res.Success = true
 	return res, nil
+}
+
+func materializeEmbeddedFile(srcPath, dstPath string, mode os.FileMode) error {
+	data, err := agentkit.RuntimeAssetsFS.ReadFile(srcPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(dstPath, data, mode)
+}
+
+func materializeEmbeddedTree(srcRoot, dstRoot string) error {
+	return fs.WalkDir(agentkit.RuntimeAssetsFS, srcRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(path, srcRoot)
+		rel = strings.TrimPrefix(rel, "/")
+		target := dstRoot
+		if rel != "" {
+			target = filepath.Join(dstRoot, filepath.FromSlash(rel))
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		mode := os.FileMode(0644)
+		if isExecutableEmbeddedPath(path) {
+			mode = 0755
+		}
+		return materializeEmbeddedFile(path, target, mode)
+	})
+}
+
+func isExecutableEmbeddedPath(embedPath string) bool {
+	if strings.Contains(embedPath, "/scripts/") || strings.HasSuffix(embedPath, ".sh") {
+		return true
+	}
+	if strings.HasPrefix(embedPath, "project/tools/") && strings.HasSuffix(embedPath, ".py") {
+		return true
+	}
+	return false
+}
+
+func isLegacyRepoSkillsPath(p, homeDir string) bool {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	cleaned := filepath.Clean(trimmed)
+	legacyHome := filepath.Clean(filepath.Join(homeDir, "Projects", "agentkit", "project", "skills"))
+	tildeLegacy := filepath.Clean(filepath.Join("~", "Projects", "agentkit", "project", "skills"))
+	if cleaned == legacyHome || cleaned == tildeLegacy {
+		return true
+	}
+	return strings.HasSuffix(filepath.ToSlash(cleaned), "/Projects/agentkit/project/skills")
 }
 
 func fileExists(path string) bool {

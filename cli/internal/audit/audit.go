@@ -48,6 +48,9 @@ type AuditOptions struct {
 	PluginsDir          string
 	GlobalDirectivesDir string
 	ProjectSkillsDir    string
+	DataDir             string
+	FromSource          bool
+	SourceDir           string
 	ProjectDir          string
 	HomeDir             string
 	JSON                bool
@@ -104,20 +107,25 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 
 	skillsPath := filepath.Join(geminiDir, "config", "skills.json")
 
+	dataDir := strings.TrimSpace(opts.DataDir)
+	if dataDir == "" {
+		dataDir = appconfig.DefaultDataDir(homeDir)
+	}
+	sourceMode := opts.FromSource || strings.TrimSpace(opts.SourceDir) != ""
+	sourceDir, err := appconfig.ResolveSourceDir(opts.FromSource, opts.SourceDir, homeDir)
+	if err != nil {
+		return nil, err
+	}
+
 	projectSkillsDir := opts.ProjectSkillsDir
 	if projectSkillsDir == "" {
-		candidates := []string{
-			filepath.Join("project", "skills"),
-			filepath.Join("skills"),
-			filepath.Join(homeDir, "Projects", "agentkit", "project", "skills"),
-		}
-		for _, c := range candidates {
-			if info, err := os.Stat(c); err == nil && info.IsDir() {
-				projectSkillsDir, _ = filepath.Abs(c)
-				break
-			}
+		if sourceMode {
+			projectSkillsDir = filepath.Join(sourceDir, "project", "skills")
+		} else {
+			projectSkillsDir = filepath.Join(dataDir, "skills")
 		}
 	}
+	projectSkillsDir = filepath.Clean(projectSkillsDir)
 
 	permCat, err := catalog.LoadEmbeddedPermissions()
 	if err != nil {
@@ -463,7 +471,7 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 				if entries, ok := sMap["entries"].([]interface{}); ok {
 					for _, e := range entries {
 						if em, ok := e.(map[string]interface{}); ok {
-							if em["path"] == projectSkillsDir {
+							if p, ok := em["path"].(string); ok && filepath.Clean(p) == projectSkillsDir {
 								skillsConfigured = true
 								break
 							}
@@ -631,7 +639,10 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 			GeminiDir:           geminiDir,
 			OrchestrationPath:   orchPath,
 			PluginsDir:          pluginsDir,
-			ProjectSkillsDir:    projectSkillsDir,
+			ProjectSkillsDir:    opts.ProjectSkillsDir,
+			DataDir:             opts.DataDir,
+			FromSource:          opts.FromSource,
+			SourceDir:           opts.SourceDir,
 			HomeDir:             homeDir,
 			GlobalDirectivesSrc: directivesSrc,
 		}
