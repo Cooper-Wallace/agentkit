@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0.0",
+  "description": "Model- and harness-agnostic specialist agent role registry for subagents, swarms, and multi-model design review panels.",
+  "harness_tier_bindings": {
+    "antigravity": {
+      "fast": "flash_lite",
+      "balanced": "flash",
+      "frontier": "pro",
+      "adversarial": "pro"
+    },
+    "claude-code": {
+      "fast": "haiku",
+      "balanced": "sonnet",
+      "frontier": "opus",
+      "adversarial": "opus"
+    },
+    "generic": {
+      "fast": "tier:fast",
+      "balanced": "tier:balanced",
+      "frontier": "tier:frontier",
+      "adversarial": "tier:adversarial"
+    }
+  },
+  "roles": {
+    "code-worker": {
+      "name": "code-worker",
+      "description": "Focused implementation worker for disjoint file slices in an isolated worktree, delivering verified code, guarded-failure tests, and one atomic Conventional Commit.",
+      "category": "delivery",
+      "tier": "balanced",
+      "permissions_profile": "workspace_edit",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/code-worker.md",
+      "subagent": true,
+      "main_agent": false
+    },
+    "test-verifier": {
+      "name": "test-verifier",
+      "description": "Independent verification and adversarial diff auditor that runs test suites, validates acceptance criteria (AC-*), and hunts regressions and missing failure-path coverage.",
+      "category": "delivery",
+      "tier": "balanced",
+      "permissions_profile": "full_test",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/test-verifier.md",
+      "subagent": true,
+      "main_agent": false
+    },
+    "codebase-scout": {
+      "name": "codebase-scout",
+      "description": "Fast read-only codebase and cross-repo explorer that maps architecture, interfaces, and call sites without modifying files.",
+      "category": "delivery",
+      "tier": "fast",
+      "permissions_profile": "read_only",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/codebase-scout.md",
+      "subagent": true,
+      "main_agent": false
+    },
+    "architect-reviewer": {
+      "name": "architect-reviewer",
+      "description": "Read-only systems architect panelist evaluating contracts, invariants, coupling, data/schema evolution, and failure modes.",
+      "category": "design-panel",
+      "tier": "frontier",
+      "panel_seat": "architect",
+      "permissions_profile": "read_only",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/architect-reviewer.md",
+      "subagent": true,
+      "main_agent": false
+    },
+    "adversarial-critic": {
+      "name": "adversarial-critic",
+      "description": "Read-only adversarial and security critic panelist probing privilege boundaries, concurrency races, malformed inputs, and rollback safety.",
+      "category": "design-panel",
+      "tier": "adversarial",
+      "panel_seat": "adversarial-critic",
+      "diversity": "distinct_family",
+      "permissions_profile": "read_only",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/adversarial-critic.md",
+      "subagent": true,
+      "main_agent": false
+    },
+    "pragmatist-reviewer": {
+      "name": "pragmatist-reviewer",
+      "description": "Read-only pragmatist and DX panelist challenging over-engineering, dependency bloat, CLI/API ergonomics, testability, and delivery velocity.",
+      "category": "design-panel",
+      "tier": "balanced",
+      "panel_seat": "pragmatist",
+      "permissions_profile": "read_only",
+      "command_execution_policy": "sandbox",
+      "brief_path": "harness/roles/pragmatist-reviewer.md",
+      "subagent": true,
+      "main_agent": false
+    }
+  }
+}
