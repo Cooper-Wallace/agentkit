@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0 (2026-12-28)
+
+### Features
+
+* **release:** embed runtime assets, add update command, and default install.sh to GitHub releases (#31) (ff9ed77)
+* **caffeine:** add OS-native applets, retire tray, and adopt modular cli/ layout (#30) (cbd5682)
+* **panel:** add portable multi-model design review panel, harness.Adapter interface, and ADR 0016 (#28) (2e650f4)
+* **roles:** add portable role registry, multi-agent delivery skill, and plugin Custom Agents (#27) (514232f)
+* **hooks:** add swarm-aware stop/quota guards, delegation policy, and quota resolve-panel (#26) (5fba949)
+* **caffeine:** native pure-Go system tray and retire web HUD (#21) (dd6ee4d)
+* **app:** add Antigravity App config governance support (#24) (7533f1d)
+* **models:** align configs, hooks, and quota routing with Gemini Helium and current model names (#23) (2fce9f6)
+
+### Maintenance & CI
+
+* **repokit:** automated sync of governance standards and workflows (#29) (aaf9d21)
+* **repokit:** automated sync of governance standards and workflows (#22) (b7d7b75)
+
 ## 1.0.0 (2026-12-02)
 
 ### Features
