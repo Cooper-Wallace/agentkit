@@ -61,7 +61,7 @@ func resolveModelGroup(modelName string, cat *catalog.QuotaCatalog) string {
 	if strings.Contains(trimmed, "claude") || strings.Contains(trimmed, "opus") || strings.Contains(trimmed, "sonnet") || strings.Contains(trimmed, "gpt") {
 		return "claude"
 	}
-	if strings.Contains(trimmed, "gemini") || strings.Contains(trimmed, "hydrogen") || strings.Contains(trimmed, "flash") {
+	if strings.Contains(trimmed, "gemini") || strings.Contains(trimmed, "helium") || strings.Contains(trimmed, "hydrogen") || strings.Contains(trimmed, "flash") {
 		return "gemini"
 	}
 

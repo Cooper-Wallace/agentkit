@@ -1,11 +1,11 @@
 ---
 name: auto-lifecycle
-description: "Use whenever executing feature tasks, bug fixes, post-run log reviews, or iterative user feedback adjustments across Orchestrator (Carbon) / Carbon 4 / Orchestrator (Argon) / Argon 4 / Orchestrator (Neon) / Neon High / Hydrogen High / Flash High / Opus 5.5 / Sonnet 5.5 root orchestrators and Flash subagents with automated test verification, and adversarial diff review."
+description: "Use whenever executing feature tasks, bug fixes, post-run log reviews, or iterative user feedback adjustments across Orchestrator (Carbon) / Gemini Carbon / Orchestrator (Argon) / Gemini Argon / Orchestrator (Neon) / Gemini Neon / Gemini Helium / Gemini Hydrogen / Opus 5.5 / Sonnet 5.5 root orchestrators and Helium/Hydrogen/Flash subagents with automated test verification, and adversarial diff review."
 ---
 
 # Autonomous Multi-Model Lifecycle Runbook
 
-This skill teaches the Root Orchestrator (Orchestrator (Carbon), Gemini 4 Carbon, Orchestrator (Argon), Gemini 4 Argon, Orchestrator (Neon), Gemini 4 Neon High/XHigh, Gemini 4 Hydrogen High/XHigh, Gemini 3.8 Flash High, Claude Opus 5.5, or Claude Sonnet 5.5) how to execute features autonomously under Auto mode without human micro-management, while guaranteeing zero trunk contamination, quota headroom awareness, and rigorous adversarial verification.
+This skill teaches the Root Orchestrator (Orchestrator (Carbon), Gemini Carbon, Orchestrator (Argon) [Enterprise], Gemini Argon [Enterprise], Orchestrator (Neon), Gemini Neon High/XHigh, Gemini Helium High/XHigh, Gemini Hydrogen High/XHigh, Claude Opus 5.5, or Claude Sonnet 5.5) how to execute features autonomously under Auto mode without human micro-management, while guaranteeing zero trunk contamination, quota headroom awareness, and rigorous adversarial verification.
 
 ---
 
@@ -13,9 +13,9 @@ This skill teaches the Root Orchestrator (Orchestrator (Carbon), Gemini 4 Carbon
 
 ```mermaid
 flowchart LR
-    P1["Phase 1: Ingest & Task DAG<br/>(Orchestrator (Carbon/Argon) / Neon High / Opus 5.5)"] --> P2A["Phase 2: Worker A [complexity: med]<br/>(Backend & Tests)"]
+    P1["Phase 1: Ingest & Task DAG<br/>(Orchestrator (Carbon/Neon) / Gemini Neon / Opus 5.5)"] --> P2A["Phase 2: Worker A [complexity: med]<br/>(Backend & Tests)"]
     P1 --> P2B["Phase 2: Worker B [complexity: low]<br/>(Pure-Edit UI/Docs)"]
-    P2A --> P3["Phase 3: Adversarial Review<br/>(Orchestrator (Carbon/Argon) / Neon High / Opus 5.5)"]
+    P2A --> P3["Phase 3: Adversarial Review<br/>(Orchestrator (Carbon/Neon) / Gemini Neon / Opus 5.5)"]
     P2B --> P3
     P3 --> P4["Phase 4: Promotion & Vault Handoff<br/>(PR + Vault + kill_all)"]
 ```
@@ -37,12 +37,12 @@ flowchart LR
 
 ### Phase 2: Autonomous Implementation (Worker Subagents & Two-Phase Execution)
 1. **Delegation & Two-Phase Execution Discipline**:
-   - In **`Orchestrator (Carbon)`** / **`Orchestrator (Argon)`** two-phase Plan & Execute mode (`exit_plan_mode`), the fast post-plan execution turn (`Gemini 4 Neon`, `Gemini 4 Hydrogen`, or `Gemini 3.8 Flash`) may apply the approved plan directly or dispatch parallel subagents across disjoint file sets.
-   - In **standalone Root Orchestrator** sessions (`Gemini 4 Carbon`, `Gemini 4 Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`), ALL code, test, and UI edits (including initial implementation as well as iterative tuning after user review feedback) MUST be executed by subagents (`Workspace: "inherit"` or `"share"`), never directly in the root session.
+   - In **`Orchestrator (Carbon)`**, **`Orchestrator (Neon)`**, or **`Orchestrator (Argon)`** two-phase Plan & Execute mode (`exit_plan_mode`), the fast post-plan execution turn (`Gemini Helium` default executor, fallback `Gemini Hydrogen` or `Gemini Neon`) may apply the approved plan directly or dispatch parallel subagents across disjoint file sets.
+   - In **standalone Root Orchestrator** sessions (`Gemini Carbon`, `Gemini Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`), ALL code, test, and UI edits (including initial implementation as well as iterative tuning after user review feedback) MUST be executed by subagents (`Workspace: "inherit"` or `"share"`), never directly in the root session.
 2. **Complexity-Aware Model Tiering**:
    - **`low`**: Launch with `Model: "flash_lite"` (file moves/renames, mechanical find-replace, formatting, doc typos, simple one-command inspection).
    - **`med`**: Launch with `Model: "flash"` (feature code, tests, localized refactors).
-   - **`high`**: Launch with `Model: "flash"` (cross-module refactors, complex debugging, security), with escalation to `Model: "pro"` (Gemini 4 Carbon / Gemini 4 Argon) for architecture, multi-repo design, or adversarial review when Carbon/Argon quota is healthy (>15%).
+   - **`high`**: Launch with `Model: "flash"` (cross-module refactors, complex debugging, security), with escalation to `Model: "pro"` (Gemini Carbon / Gemini Argon) for architecture, multi-repo design, or adversarial review when Carbon/Argon quota is healthy (>15%). Subagents also support direct enabled Gemini model selections (e.g., `Gemini Helium (High)`, `Gemini Neon (High)`) on personal Google accounts.
    - Prefix every subagent prompt with the complexity tag: `[complexity: low|med|high]`.
 3. **Automated Fallback & Wrap-Up Protection**:
    - `quota-guardian` automatically monitors quota via `RetrieveUserQuotaSummary` and reroutes subagents to healthy fallback groups if a group drops below 15%.
@@ -62,7 +62,7 @@ flowchart LR
    - Instruct workers: *"Return only a concise 10-line summary of files modified, commit hash/message, and test verification results."*
 8. **Reactive Wakeup**: When the subagents complete, the agent harness reactively resumes the Root Orchestrator.
 
-### Phase 3: Adversarial Critique & Self-Healing (Orchestrator (Carbon) / Carbon 4 / Orchestrator (Argon) / Argon 4 / Neon High / Opus 5.5)
+### Phase 3: Adversarial Critique & Self-Healing (Orchestrator (Carbon) / Gemini Carbon / Orchestrator (Argon) / Gemini Argon / Orchestrator (Neon) / Gemini Neon / Opus 5.5)
 1. **Inspect Git Diff & Subagent Commits**:
    - Run `git status`, `git diff`, and `git log -n 1 --stat` to inspect changes and verify that each worker subagent produced a single atomic Conventional Commit representing its completed deliverable without uncommitted working tree residue.
 2. **Audit Checkpoints**:

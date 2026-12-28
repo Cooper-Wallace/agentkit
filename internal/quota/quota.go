@@ -120,7 +120,7 @@ func resolveGroupID(name string) string {
 	if strings.Contains(lower, "claude") || strings.Contains(lower, "opus") || strings.Contains(lower, "sonnet") || strings.Contains(lower, "gpt") {
 		return "claude"
 	}
-	if strings.Contains(lower, "gemini") || strings.Contains(lower, "hydrogen") || strings.Contains(lower, "flash") {
+	if strings.Contains(lower, "gemini") || strings.Contains(lower, "helium") || strings.Contains(lower, "hydrogen") || strings.Contains(lower, "flash") {
 		return "gemini"
 	}
 	return "gemini"
@@ -290,6 +290,13 @@ func Status(quotaFile string) (QuotaStatus, error) {
 				groupedBuckets[gid] = append(groupedBuckets[gid], b)
 			}
 		}
+	}
+
+	// Live Antigravity payloads group all Gemini models (including Carbon, Neon, Helium, Hydrogen)
+	// under "Gemini Models" with no separate argon bucket. Mirror gemini buckets into argon when
+	// no dedicated argon buckets exist so Carbon/Argon routing and wrap-up gates reflect real quota.
+	if len(groupedBuckets["argon"]) == 0 && len(groupedBuckets["gemini"]) > 0 {
+		groupedBuckets["argon"] = append([]rawBucket(nil), groupedBuckets["gemini"]...)
 	}
 
 	summaryGroups := make(map[string]GroupStatus)
