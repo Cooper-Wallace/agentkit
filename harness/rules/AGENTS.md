@@ -42,6 +42,11 @@ Welcome to Cooper Wallace's development workspace. This document establishes uni
   - **Tag Convention**: Orchestrators must place `[complexity: low|med|high]` at the start of subagent prompts.
 - **Disjoint-File Parallel Worker Partitioning**:
   - Multi-component tasks (e.g., backend logic, frontend UI, documentation, and unit tests) MUST be partitioned across concurrent subagents operating on strictly disjoint file sets so workers execute in parallel without write contention.
+- **Work-Distribution Tiers & Portable Specialist Roles** (see `multi-agent-delivery` skill & `config/roles.json`):
+  - **Tier 1 (Single Thread)**: 1–3 tightly coupled files or quick fixes.
+  - **Tier 2 (Disjoint Subagents — Standard Default)**: 2–4 parallel slices using canonical roles (`code-worker`, `test-verifier`, `codebase-scout`) in isolated worktrees.
+  - **Tier 3 (Swarm / Multi-Agent Team — High-Velocity / High-Complexity)**: Contracts-First Phase 0 → sharded workers in isolated worktrees + 1 independent `test-verifier` per 2–4 workers → Coordinator-only integration onto one PR branch.
+  - **Tier 4 (Deterministic Bulk Uplifts & Design Panels)**: Code-driven parallel fan-out with strict JSON output schemas and token/time budgets; use `agentkit quota resolve-panel --harness <name> --json` to assign diverse model families across `architect-reviewer`, `adversarial-critic`, and `pragmatist-reviewer` seats for complex design consensus.
 
 ---
 

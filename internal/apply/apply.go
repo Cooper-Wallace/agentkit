@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ type ApplyOptions struct {
 	OrchestrationPath   string
 	PluginsDir          string
 	PluginsSrcDir       string
+	RolesSrcDir         string
 	GlobalDirectivesSrc string
 	ProjectSkillsDir    string
 	ModelProfile        string
@@ -46,6 +48,7 @@ type ApplyResult struct {
 	AddedPermissions    []string `json:"added_permissions,omitempty"`
 	AppAddedPermissions []string `json:"app_added_permissions,omitempty"`
 	AddedMCPServers     []string `json:"added_mcp_servers,omitempty"`
+	RenderedAgents      []string `json:"rendered_agents,omitempty"`
 	ConfiguredProfile   string   `json:"configured_profile"`
 	DryRun              bool     `json:"dry_run"`
 	Success             bool     `json:"success"`
@@ -540,6 +543,55 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 						} else {
 							res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped deploying plugin %s -> %s", entry.Name(), targetPlugin))
 						}
+					}
+				}
+			}
+		}
+
+		// 7b. Sync canonical portable roles into Antigravity plugin Custom Agents
+		rolesSrc := opts.RolesSrcDir
+		if rolesSrc == "" {
+			candidates := []string{
+				filepath.Join("harness", "roles"),
+				filepath.Join(homeDir, "Projects", "agentkit", "harness", "roles"),
+			}
+			for _, c := range candidates {
+				if info, err := os.Stat(c); err == nil && info.IsDir() {
+					rolesSrc, _ = filepath.Abs(c)
+					break
+				}
+			}
+		}
+
+		if rolesSrc != "" && fileExistsDir(rolesSrc) {
+			if rolesCat, err := catalog.LoadEmbeddedRoles(); err == nil && len(rolesCat.Roles) > 0 {
+				var roleKeys []string
+				for k := range rolesCat.Roles {
+					roleKeys = append(roleKeys, k)
+				}
+				sort.Strings(roleKeys)
+
+				agentsDir := filepath.Join(pluginsDir, "autonomous-orchestrator", "agents")
+				for _, k := range roleKeys {
+					role := rolesCat.Roles[k]
+					briefFile := filepath.Join(rolesSrc, filepath.Base(role.BriefPath))
+					briefBytes, err := os.ReadFile(briefFile)
+					if err != nil {
+						continue
+					}
+					rendered, err := rolesCat.RenderAntigravityAgent(role, string(briefBytes))
+					if err != nil {
+						continue
+					}
+					targetAgent := filepath.Join(agentsDir, role.Name+".md")
+					res.RenderedAgents = append(res.RenderedAgents, role.Name)
+					if !opts.DryRun {
+						if err := os.MkdirAll(agentsDir, 0755); err == nil {
+							_ = os.WriteFile(targetAgent, []byte(rendered), 0644)
+							res.Messages = append(res.Messages, fmt.Sprintf("Synced Custom Agent: %s -> %s", role.Name, targetAgent))
+						}
+					} else {
+						res.Messages = append(res.Messages, fmt.Sprintf("[DRY-RUN] Skipped syncing Custom Agent %s -> %s", role.Name, targetAgent))
 					}
 				}
 			}

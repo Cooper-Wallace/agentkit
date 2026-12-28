@@ -131,6 +131,31 @@ type SettingsCatalog struct {
 	TrustedWorkspaces       []string `json:"trustedWorkspaces"`
 }
 
+// RolesCatalog represents config/roles.json — the model- and harness-agnostic
+// specialist role registry shared across subagents, swarms, and design panels.
+type RolesCatalog struct {
+	Schema              string                       `json:"$schema,omitempty"`
+	Version             string                       `json:"version,omitempty"`
+	Description         string                       `json:"description,omitempty"`
+	HarnessTierBindings map[string]map[string]string `json:"harness_tier_bindings"`
+	Roles               map[string]RoleSpec          `json:"roles"`
+}
+
+// RoleSpec defines a canonical specialist role independent of any single model or harness.
+type RoleSpec struct {
+	Name                   string `json:"name"`
+	Description            string `json:"description"`
+	Category               string `json:"category"` // "delivery" | "design-panel"
+	Tier                   string `json:"tier"`     // "fast" | "balanced" | "frontier" | "adversarial"
+	PanelSeat              string `json:"panel_seat,omitempty"`
+	Diversity              string `json:"diversity,omitempty"`
+	PermissionsProfile     string `json:"permissions_profile"` // "read_only" | "workspace_edit" | "full_test"
+	CommandExecutionPolicy string `json:"command_execution_policy,omitempty"`
+	BriefPath              string `json:"brief_path"`
+	Subagent               bool   `json:"subagent"`
+	MainAgent              bool   `json:"main_agent"`
+}
+
 // LoadEmbeddedPermissions loads permissions from embedded config.
 func LoadEmbeddedPermissions() (*PermissionsCatalog, error) {
 	data, err := agentkit.ConfigFS.ReadFile("config/permissions.json")
@@ -263,6 +288,102 @@ func parseSettingsDefaults(data []byte) (*SettingsCatalog, error) {
 		return nil, fmt.Errorf("unmarshal settings defaults: %w", err)
 	}
 	return &cat, nil
+}
+
+// LoadEmbeddedRoles loads the canonical role registry from embedded config/roles.json.
+func LoadEmbeddedRoles() (*RolesCatalog, error) {
+	data, err := agentkit.ConfigFS.ReadFile("config/roles.json")
+	if err != nil {
+		return nil, fmt.Errorf("read embedded roles.json: %w", err)
+	}
+	return parseRoles(data)
+}
+
+// LoadRolesFile loads a roles catalog from an explicit JSON file path.
+func LoadRolesFile(path string) (*RolesCatalog, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read roles file %s: %w", path, err)
+	}
+	return parseRoles(data)
+}
+
+var validRoleTiers = map[string]bool{
+	"fast":        true,
+	"balanced":    true,
+	"frontier":    true,
+	"adversarial": true,
+}
+
+func parseRoles(data []byte) (*RolesCatalog, error) {
+	var cat RolesCatalog
+	if err := json.Unmarshal(data, &cat); err != nil {
+		return nil, fmt.Errorf("unmarshal roles catalog: %w", err)
+	}
+	for key, role := range cat.Roles {
+		if strings.TrimSpace(role.Name) == "" {
+			return nil, fmt.Errorf("role %q missing required name", key)
+		}
+		if strings.TrimSpace(role.Description) == "" {
+			return nil, fmt.Errorf("role %q missing required description", key)
+		}
+		if !validRoleTiers[role.Tier] {
+			return nil, fmt.Errorf("role %q has invalid tier %q (supported: fast, balanced, frontier, adversarial)", key, role.Tier)
+		}
+		if strings.TrimSpace(role.BriefPath) == "" {
+			return nil, fmt.Errorf("role %q missing required brief_path", key)
+		}
+	}
+	return &cat, nil
+}
+
+// ResolveRoleModel resolves a RoleSpec's abstract tier to a concrete model string for the given harness.
+func (c *RolesCatalog) ResolveRoleModel(harness, tier string) (string, error) {
+	if c == nil {
+		return "", fmt.Errorf("roles catalog is nil")
+	}
+	hKey := strings.ToLower(strings.TrimSpace(harness))
+	switch hKey {
+	case "", "antigravity", "antigravity-app", "antigravity-cli", "all":
+		hKey = "antigravity"
+	case "claude", "claude-code":
+		hKey = "claude-code"
+	}
+	tierMap, ok := c.HarnessTierBindings[hKey]
+	if !ok {
+		return "", fmt.Errorf("unsupported harness %q in roles catalog", harness)
+	}
+	model, ok := tierMap[tier]
+	if !ok || strings.TrimSpace(model) == "" {
+		return "", fmt.Errorf("no model binding for harness %q tier %q", hKey, tier)
+	}
+	return model, nil
+}
+
+// RenderAntigravityAgent renders a canonical RoleSpec and its portable Markdown brief
+// into an Antigravity plugin Custom Agent Markdown file with YAML frontmatter.
+func (c *RolesCatalog) RenderAntigravityAgent(role RoleSpec, briefBody string) (string, error) {
+	model, err := c.ResolveRoleModel("antigravity", role.Tier)
+	if err != nil {
+		return "", err
+	}
+	execPolicy := role.CommandExecutionPolicy
+	if execPolicy == "" {
+		execPolicy = "sandbox"
+	}
+
+	var sb strings.Builder
+	sb.WriteString("---\n")
+	sb.WriteString(fmt.Sprintf("name: %s\n", role.Name))
+	sb.WriteString(fmt.Sprintf("description: %q\n", role.Description))
+	sb.WriteString(fmt.Sprintf("model: %s\n", model))
+	sb.WriteString(fmt.Sprintf("mainAgent: %t\n", role.MainAgent))
+	sb.WriteString(fmt.Sprintf("subagent: %t\n", role.Subagent))
+	sb.WriteString(fmt.Sprintf("commandExecutionPolicy: %s\n", execPolicy))
+	sb.WriteString("---\n\n")
+	sb.WriteString(strings.TrimSpace(briefBody))
+	sb.WriteString("\n")
+	return sb.String(), nil
 }
 
 // GetFlatStandardPermissions flattens permissions catalog into a string list.
