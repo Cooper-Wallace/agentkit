@@ -27,7 +27,7 @@ When utilizing autonomous AI agents and pair-programming harnesses across multip
 
 | Layer | System | Responsibility |
 |---|---|---|
-| **Layer 0** | **`riced-kubuntu-os` (RKO)** | Base OS configuration, KDE Plasma 6 desktop styling, system dotfiles, and system packages. |
+| **Layer 0** | **`riced-linux` & `server-setup`** | Multi-distro desktop OS configuration (Kubuntu LTS / Bazzite Desktop, KDE Plasma 6) and headless Ubuntu Server LTS provisioning. |
 | **Layer 1** | **`workstation-setup`** | Developer toolchains (Node.js, Python, uv), shell profiles (`~/.profile`, `~/.bashrc`), keyrings, and environment bridging. |
 | **Layer 2** | **`agentkit`** (CLI: `agentkit`) | Harness-agnostic AI agent configuration, CLI permissions catalog, global agent directives (`AGENTS.md` / `GEMINI.md`), MCP server catalogs, switchable model profiles, project skill/tool distribution, and plugin lifecycle hooks. |
 | **Layer 3** | **`repokit`** | GitHub repository governance, branch protection rulesets, squash-and-merge enforcement, and semantic PR checks. |
@@ -555,7 +555,7 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 
 ## Multi-Machine Replication & RKO Integration
 
-For machines provisioned with **`riced-kubuntu-os` (RKO)**, `agentkit` integrates seamlessly into Stage `03` (`dotfiles`):
+For machines provisioned with **`riced-linux`**, `agentkit` integrates seamlessly into Stage `03` (`dotfiles`) and Bazzite Stage `05`:
 
 ```bash
 # Clone and configure in 2 commands:

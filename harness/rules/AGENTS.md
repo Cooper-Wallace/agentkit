@@ -157,5 +157,5 @@ Welcome to Cooper Wallace's development workspace. This document establishes uni
 ## 8. Tooling & Ecosystem Awareness
 
 - **`repokit`**: Automates GitHub repository governance, branch protection rulesets, squash merge enforcement, and semantic PR checks.
-- **`riced-kubuntu-os` (RKO)**: Manages Kubuntu OS packages, KDE Plasma 6 configurations, and system-level dotfiles.
+- **`riced-linux` & `server-setup`**: Manages multi-distro desktop OS packages (Kubuntu LTS / Bazzite Desktop), KDE Plasma 6 configurations, shared dotfiles, and headless Ubuntu Server LTS provisioning.
 - **`agentkit`**: Audits and synchronizes agent harness settings, command permissions, model profiles, and developer directives across machines.

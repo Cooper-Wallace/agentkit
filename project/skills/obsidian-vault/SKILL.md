@@ -50,7 +50,9 @@ Agents must locate the Obsidian AgentVault dynamically in order of precedence:
 ├── Projects/                     # Cross-project living documentation and state tracking
 │   ├── agentkit.md               # Architecture, roadmap, active DAGs, and known issues
 │   ├── repokit.md                # GitHub rulesets, squash merge policies, PR hooks
-│   ├── riced-kubuntu-os.md       # Kubuntu OS packages, KDE Plasma 6 configurations
+│   ├── riced-linux.md            # Multi-distro desktop OS packages (Kubuntu / Bazzite) & KDE Plasma 6
+│   ├── server-setup.md           # Headless Ubuntu Server LTS provisioning & hardening
+│   ├── toolkit.md                # Polyglot local developer & QOL CLI suite
 │   └── workstation-setup.md      # Toolchains, shell profiles, keyring setups
 ├── Architecture/                 # System boundaries, contracts, and ADR summaries
 │   ├── Workstation-Stack.canvas  # Visual JSON Canvas diagram of the 4-layer workstation stack

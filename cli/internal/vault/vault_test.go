@@ -108,7 +108,9 @@ func TestVaultInit(t *testing.T) {
 		filepath.Join("Sessions", "README.md"),
 		filepath.Join("Projects", "agentkit.md"),
 		filepath.Join("Projects", "repokit.md"),
-		filepath.Join("Projects", "riced-kubuntu-os.md"),
+		filepath.Join("Projects", "riced-linux.md"),
+		filepath.Join("Projects", "server-setup.md"),
+		filepath.Join("Projects", "toolkit.md"),
 		filepath.Join("Projects", "workstation-setup.md"),
 		filepath.Join("Projects", "augurs-bazaar.md"),
 		filepath.Join("Projects", "augurs-saber.md"),
@@ -127,6 +129,11 @@ func TestVaultInit(t *testing.T) {
 		if !strings.Contains(content, "updated_by: agentkit") {
 			t.Errorf("note %q missing updated_by", note)
 		}
+	}
+
+	// Guarded check: legacy riced-kubuntu-os note must not be scaffolded in fresh vaults
+	if _, err := os.Stat(filepath.Join(vaultPath, "Projects", "riced-kubuntu-os.md")); !os.IsNotExist(err) {
+		t.Errorf("expected legacy Projects/riced-kubuntu-os.md not to be scaffolded on fresh init")
 	}
 
 	// 4. Verify settings trustedWorkspaces
@@ -199,8 +206,8 @@ func TestVaultStatus(t *testing.T) {
 	if st.TotalNotes < 12 {
 		t.Errorf("expected at least 12 total notes, got %d", st.TotalNotes)
 	}
-	if st.ActiveProjects != 6 {
-		t.Errorf("expected 6 active projects, got %d", st.ActiveProjects)
+	if st.ActiveProjects != 8 {
+		t.Errorf("expected 8 active projects, got %d", st.ActiveProjects)
 	}
 	if st.PendingNotes != 0 {
 		t.Errorf("expected 0 pending notes initially, got %d", st.PendingNotes)

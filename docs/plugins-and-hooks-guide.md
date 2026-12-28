@@ -160,7 +160,7 @@ The following production plugins are bundled with `agentkit` to govern autonomou
 The following modular plugins coordinate across the 4-layer workstation stack:
 
 ### 1. `rko-workstation-companion` (Layer 0 Integration)
-- **Purpose**: Integrates the AI agent harness with Cooper Wallace's Kubuntu rice ([`riced-kubuntu-os`](file:///home/cooper/Projects/riced-kubuntu-os)).
+- **Purpose**: Integrates the AI agent harness with Cooper Wallace's multi-distro desktop provisioner (`$HOME/Projects/riced-linux`).
 - **Components**:
   - **Skills**: `snapshot-plasma` (sanitizes and exports KDE Plasma 6 configs), `audit-packages` (diffs manual apt/flatpak installs against manifests).
   - **Rules**: OS baseline specifications (Kubuntu 26.04 LTS, KDE Plasma 6, Wayland).
