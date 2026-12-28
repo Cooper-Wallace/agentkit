@@ -148,4 +148,62 @@ func TestDiffErrors(t *testing.T) {
 	if err == nil {
 		t.Errorf("expected error for malformed json")
 	}
+
+	// Unsupported harness
+	if _, err := Diff(DiffOptions{Harness: "unsupported"}); err == nil {
+		t.Errorf("expected error for unsupported harness")
+	}
+}
+
+func TestDiffAntigravityApp(t *testing.T) {
+	tempDir := t.TempDir()
+	permCat, err := catalog.LoadEmbeddedPermissions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flatPerms := catalog.GetFlatStandardPermissions(permCat, tempDir)
+
+	appConfigPath := filepath.Join(tempDir, "config.json")
+	appData := map[string]interface{}{
+		"userSettings": map[string]interface{}{
+			"globalPermissionGrants": map[string]interface{}{
+				"allow": append([]string{"command(app_custom_cmd)"}, flatPerms...),
+			},
+		},
+	}
+	ab, _ := json.Marshal(appData)
+	_ = os.WriteFile(appConfigPath, ab, 0600)
+
+	// App-only diff detects custom permission and 0 missing standard permissions
+	res, err := Diff(DiffOptions{
+		Harness:       "antigravity-app",
+		AppConfigPath: appConfigPath,
+		NoMCP:         true,
+		HomeDir:       tempDir,
+	})
+	if err != nil {
+		t.Fatalf("antigravity-app Diff failed: %v", err)
+	}
+	if !res.HasDiff {
+		t.Errorf("expected HasDiff true for custom App permission")
+	}
+	if len(res.AppMissingStandard) != 0 {
+		t.Errorf("expected 0 missing App permissions, got %v", res.AppMissingStandard)
+	}
+	if len(res.AppCustomPermissions) != 1 || res.AppCustomPermissions[0] != "command(app_custom_cmd)" {
+		t.Errorf("unexpected AppCustomPermissions: %v", res.AppCustomPermissions)
+	}
+	formatted := FormatDiff(res)
+	if !strings.Contains(formatted, "Custom / Machine-Specific App Permissions") {
+		t.Errorf("expected App custom section in FormatDiff: %s", formatted)
+	}
+
+	// Guarded failure: missing App config under antigravity-app
+	if _, err := Diff(DiffOptions{
+		Harness:       "antigravity-app",
+		AppConfigPath: filepath.Join(tempDir, "nonexistent_config.json"),
+		NoMCP:         true,
+	}); err == nil {
+		t.Errorf("expected error for missing App config.json")
+	}
 }

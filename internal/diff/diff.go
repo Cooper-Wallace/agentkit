@@ -8,30 +8,42 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Cooper-Wallace/agentkit/internal/appconfig"
 	"github.com/Cooper-Wallace/agentkit/internal/catalog"
 )
 
-// DiffResult holds the differences between settings/mcp and the repository baseline.
+// DiffResult holds the differences between settings/app config/mcp and the repository baseline.
 type DiffResult struct {
-	SettingsPath      string   `json:"settings_path"`
-	MCPPath           string   `json:"mcp_path,omitempty"`
-	MissingStandard   []string `json:"missing_permissions"`
-	CustomPermissions []string `json:"custom_permissions"`
-	MissingMCPServers []string `json:"missing_mcp_servers,omitempty"`
-	CustomMCPServers  []string `json:"custom_mcp_servers,omitempty"`
-	HasDiff           bool     `json:"has_diff"`
+	Harness              string   `json:"harness"`
+	SettingsPath         string   `json:"settings_path,omitempty"`
+	AppConfigPath        string   `json:"app_config_path,omitempty"`
+	MCPPath              string   `json:"mcp_path,omitempty"`
+	MissingStandard      []string `json:"missing_permissions,omitempty"`
+	CustomPermissions    []string `json:"custom_permissions,omitempty"`
+	AppMissingStandard   []string `json:"app_missing_permissions,omitempty"`
+	AppCustomPermissions []string `json:"app_custom_permissions,omitempty"`
+	MissingMCPServers    []string `json:"missing_mcp_servers,omitempty"`
+	CustomMCPServers     []string `json:"custom_mcp_servers,omitempty"`
+	HasDiff              bool     `json:"has_diff"`
 }
 
 // DiffOptions specifies parameters for diffing.
 type DiffOptions struct {
-	SettingsPath string
-	MCPPath      string
-	NoMCP        bool
-	HomeDir      string
+	Harness       string
+	SettingsPath  string
+	AppConfigPath string
+	MCPPath       string
+	NoMCP         bool
+	HomeDir       string
 }
 
-// Diff computes the differences between target settings/mcp and the baseline catalogs.
+// Diff computes the differences between target settings/app config/mcp and the baseline catalogs.
 func Diff(opts DiffOptions) (*DiffResult, error) {
+	harness, err := appconfig.NormalizeHarness(opts.Harness)
+	if err != nil {
+		return nil, err
+	}
+
 	homeDir := opts.HomeDir
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -39,20 +51,18 @@ func Diff(opts DiffOptions) (*DiffResult, error) {
 		}
 	}
 
+	geminiDir := filepath.Join(homeDir, ".gemini")
 	settingsPath := opts.SettingsPath
 	if settingsPath == "" {
-		settingsPath = filepath.Join(homeDir, ".gemini", "antigravity-cli", "settings.json")
+		settingsPath = appconfig.DefaultCLISettingsPath(geminiDir)
+	}
+	appConfigPath := opts.AppConfigPath
+	if appConfigPath == "" {
+		appConfigPath = appconfig.DefaultAppConfigPath(geminiDir)
 	}
 
-	settingsData, err := os.ReadFile(settingsPath)
-	if err != nil {
-		return nil, fmt.Errorf("target settings file not found: %s", settingsPath)
-	}
-
-	var userSettings map[string]interface{}
-	if err := json.Unmarshal(settingsData, &userSettings); err != nil {
-		return nil, fmt.Errorf("parse settings file: %w", err)
-	}
+	targetCLI := appconfig.TargetsCLI(harness)
+	targetApp := appconfig.ShouldTargetApp(harness, appConfigPath, opts.AppConfigPath != "")
 
 	permCat, err := catalog.LoadEmbeddedPermissions()
 	if err != nil {
@@ -64,32 +74,75 @@ func Diff(opts DiffOptions) (*DiffResult, error) {
 		stdSet[p] = true
 	}
 
-	userAllow := make(map[string]bool)
-	if pMap, ok := userSettings["permissions"].(map[string]interface{}); ok {
-		if allowList, ok := pMap["allow"].([]interface{}); ok {
-			for _, item := range allowList {
-				if s, ok := item.(string); ok {
-					userAllow[s] = true
+	var missingStandard []string
+	var customPermissions []string
+	var resolvedSettingsPath string
+	if targetCLI {
+		settingsData, err := os.ReadFile(settingsPath)
+		if err != nil {
+			return nil, fmt.Errorf("target settings file not found: %s", settingsPath)
+		}
+
+		var userSettings map[string]interface{}
+		if err := json.Unmarshal(settingsData, &userSettings); err != nil {
+			return nil, fmt.Errorf("parse settings file: %w", err)
+		}
+		resolvedSettingsPath = settingsPath
+
+		userAllow := make(map[string]bool)
+		if pMap, ok := userSettings["permissions"].(map[string]interface{}); ok {
+			if allowList, ok := pMap["allow"].([]interface{}); ok {
+				for _, item := range allowList {
+					if s, ok := item.(string); ok {
+						userAllow[s] = true
+					}
 				}
 			}
 		}
+
+		for _, p := range standardPerms {
+			if !userAllow[p] {
+				missingStandard = append(missingStandard, p)
+			}
+		}
+		sort.Strings(missingStandard)
+
+		for p := range userAllow {
+			if !stdSet[p] {
+				customPermissions = append(customPermissions, p)
+			}
+		}
+		sort.Strings(customPermissions)
 	}
 
-	var missingStandard []string
-	for _, p := range standardPerms {
-		if !userAllow[p] {
-			missingStandard = append(missingStandard, p)
+	var appMissing []string
+	var appCustom []string
+	var resolvedAppConfigPath string
+	if targetApp {
+		appCfg, appExists, err := appconfig.ReadConfig(appConfigPath)
+		if err != nil {
+			return nil, err
 		}
-	}
-	sort.Strings(missingStandard)
+		if !appExists {
+			return nil, fmt.Errorf("target Antigravity App config not found: %s", appConfigPath)
+		}
+		resolvedAppConfigPath = appConfigPath
+		appAllow := appconfig.ExtractGlobalAllowSet(appCfg)
 
-	var customPermissions []string
-	for p := range userAllow {
-		if !stdSet[p] {
-			customPermissions = append(customPermissions, p)
+		for _, p := range standardPerms {
+			if !appAllow[p] {
+				appMissing = append(appMissing, p)
+			}
 		}
+		sort.Strings(appMissing)
+
+		for p := range appAllow {
+			if !stdSet[p] {
+				appCustom = append(appCustom, p)
+			}
+		}
+		sort.Strings(appCustom)
 	}
-	sort.Strings(customPermissions)
 
 	// MCP diff
 	var missingMCP []string
@@ -97,7 +150,7 @@ func Diff(opts DiffOptions) (*DiffResult, error) {
 	mcpPath := opts.MCPPath
 	if !opts.NoMCP {
 		if mcpPath == "" {
-			mcpPath = filepath.Join(homeDir, ".gemini", "config", "mcp_config.json")
+			mcpPath = filepath.Join(geminiDir, "config", "mcp_config.json")
 		}
 		mcpCat, err := catalog.LoadEmbeddedMCP()
 		if err == nil {
@@ -134,16 +187,22 @@ func Diff(opts DiffOptions) (*DiffResult, error) {
 		}
 	}
 
-	hasDiff := len(missingStandard) > 0 || len(customPermissions) > 0 || len(missingMCP) > 0 || len(customMCP) > 0
+	hasDiff := len(missingStandard) > 0 || len(customPermissions) > 0 ||
+		len(appMissing) > 0 || len(appCustom) > 0 ||
+		len(missingMCP) > 0 || len(customMCP) > 0
 
 	return &DiffResult{
-		SettingsPath:      settingsPath,
-		MCPPath:           mcpPath,
-		MissingStandard:   missingStandard,
-		CustomPermissions: customPermissions,
-		MissingMCPServers: missingMCP,
-		CustomMCPServers:  customMCP,
-		HasDiff:           hasDiff,
+		Harness:              harness,
+		SettingsPath:         resolvedSettingsPath,
+		AppConfigPath:        resolvedAppConfigPath,
+		MCPPath:              mcpPath,
+		MissingStandard:      missingStandard,
+		CustomPermissions:    customPermissions,
+		AppMissingStandard:   appMissing,
+		AppCustomPermissions: appCustom,
+		MissingMCPServers:    missingMCP,
+		CustomMCPServers:     customMCP,
+		HasDiff:              hasDiff,
 	}, nil
 }
 
@@ -154,7 +213,12 @@ func FormatDiff(res *DiffResult) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Diffing Settings against Baseline: %s\n", res.SettingsPath))
+	if res.SettingsPath != "" {
+		sb.WriteString(fmt.Sprintf("Diffing Settings against Baseline: %s\n", res.SettingsPath))
+	}
+	if res.AppConfigPath != "" {
+		sb.WriteString(fmt.Sprintf("Diffing Antigravity App Config against Baseline: %s\n", res.AppConfigPath))
+	}
 
 	if len(res.MissingStandard) > 0 {
 		sb.WriteString(fmt.Sprintf("Missing Standard Permissions (%d permissions to be added):\n", len(res.MissingStandard)))
@@ -166,6 +230,20 @@ func FormatDiff(res *DiffResult) string {
 	if len(res.CustomPermissions) > 0 {
 		sb.WriteString(fmt.Sprintf("Custom / Machine-Specific Permissions (%d permissions):\n", len(res.CustomPermissions)))
 		for _, p := range res.CustomPermissions {
+			sb.WriteString(fmt.Sprintf("  + %s\n", p))
+		}
+	}
+
+	if len(res.AppMissingStandard) > 0 {
+		sb.WriteString(fmt.Sprintf("Missing App Standard Permissions (%d permissions to be added):\n", len(res.AppMissingStandard)))
+		for _, p := range res.AppMissingStandard {
+			sb.WriteString(fmt.Sprintf("  - %s\n", p))
+		}
+	}
+
+	if len(res.AppCustomPermissions) > 0 {
+		sb.WriteString(fmt.Sprintf("Custom / Machine-Specific App Permissions (%d permissions):\n", len(res.AppCustomPermissions)))
+		for _, p := range res.AppCustomPermissions {
 			sb.WriteString(fmt.Sprintf("  + %s\n", p))
 		}
 	}
