@@ -3,10 +3,12 @@ project_name: agentkit
 
 builds:
   - id: standard-binary
-    main: ./cmd/agentkit
+    main: ./cli/cmd/agentkit
     binary: agentkit
     env:
       - CGO_ENABLED=0
+    ldflags:
+      - -s -w -X main.version={{.Version}}
     goos:
       - linux
       - darwin
@@ -16,10 +18,12 @@ builds:
       - arm64
 
   - id: gh-extension-binary
-    main: ./cmd/agentkit
+    main: ./cli/cmd/agentkit
     binary: gh-agentkit
     env:
       - CGO_ENABLED=0
+    ldflags:
+      - -s -w -X main.version={{.Version}}
     goos:
       - linux
       - darwin
@@ -30,10 +34,12 @@ builds:
 
 archives:
   - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    format: tar.gz
+    formats:
+      - tar.gz
     format_overrides:
       - goos: windows
-        format: zip
+        formats:
+          - zip
     files:
       - README.md
       - LICENSE
