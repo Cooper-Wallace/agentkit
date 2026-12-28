@@ -688,3 +688,34 @@ func TestCLIDataDirAndSourceFlags(t *testing.T) {
 		t.Errorf("apply --from-source --source-dir failed: code=%d err=%s", code, stderr.String())
 	}
 }
+
+func TestGoReleaserMainPathsExist(t *testing.T) {
+	repoRoot := filepath.Join("..", "..", "..")
+	cfgPath := filepath.Join(repoRoot, ".goreleaser.yaml")
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", cfgPath, err)
+	}
+
+	foundMain := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "main:") {
+			continue
+		}
+		target := strings.TrimSpace(strings.TrimPrefix(trimmed, "main:"))
+		target = strings.Trim(target, `"'`)
+		if target == "" {
+			t.Fatalf("empty main target in .goreleaser.yaml")
+		}
+		foundMain++
+		absTarget := filepath.Join(repoRoot, target)
+		fi, err := os.Stat(absTarget)
+		if err != nil || !fi.IsDir() {
+			t.Errorf(".goreleaser.yaml main target %q does not resolve to an existing directory (%s)", target, absTarget)
+		}
+	}
+	if foundMain == 0 {
+		t.Fatalf("expected at least one build main target in .goreleaser.yaml")
+	}
+}
