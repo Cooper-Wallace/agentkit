@@ -23,8 +23,8 @@ Subcommands:
   status   Report Obsidian AgentVault inventory, project counts, and pending user notes.
            Options: --path <dir>, --json
 
-  init     Idempotently initialize AgentVault directories, templates, and trustedWorkspaces.
-           Options: --path <dir>, --settings-path <path>
+  init     Idempotently initialize AgentVault directories, templates, and harness permissions.
+           Options: --path <dir>, --harness <antigravity|antigravity-cli|antigravity-app>, --settings-path <path>, --app-config-path <path>
 
   ingest   Collect and process offline directives from User-Input/pending/ and project notes.
            Options: --project <name>, --dry-run, --path <dir>, --json
@@ -126,18 +126,25 @@ func runVaultInit(args []string, stdout, stderr io.Writer) int {
 
 	var vaultPath string
 	var settingsPath string
+	var appConfigPath string
 	var harness string
 
 	fs.StringVar(&vaultPath, "path", "", "Path to Obsidian AgentVault root directory")
-	fs.StringVar(&settingsPath, "settings-path", "", "Path to harness settings.json")
-	fs.StringVar(&harness, "harness", "antigravity", "Target agent harness")
+	fs.StringVar(&settingsPath, "settings-path", "", "Path to Antigravity CLI settings.json")
+	fs.StringVar(&appConfigPath, "app-config-path", "", "Path to Antigravity App config.json")
+	fs.StringVar(&harness, "harness", "antigravity", "Target agent harness (antigravity, antigravity-cli, antigravity-app)")
 
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
 
 	resolved := vault.ResolveVaultPath(vaultPath)
-	err := vault.InitWithSettings(resolved, settingsPath)
+	err := vault.InitWithOptions(vault.InitOptions{
+		VaultPath:     resolved,
+		SettingsPath:  settingsPath,
+		AppConfigPath: appConfigPath,
+		Harness:       harness,
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "Failed to initialize AgentVault: %v\n", err)
 		return 1

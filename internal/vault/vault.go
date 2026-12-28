@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Cooper-Wallace/agentkit/internal/appconfig"
 )
 
 // VaultStatus reports the note inventory and status of an Obsidian AgentVault.
@@ -198,14 +200,34 @@ func Status(vaultPath string) (VaultStatus, error) {
 	return status, nil
 }
 
+// InitOptions configures AgentVault initialization and harness whitelisting.
+type InitOptions struct {
+	VaultPath     string
+	SettingsPath  string
+	AppConfigPath string
+	Harness       string
+}
+
 // Init initializes standard Obsidian AgentVault structure, templates, and trustedWorkspaces.
 func Init(vaultPath string) error {
-	return InitWithSettings(vaultPath, "")
+	return InitWithOptions(InitOptions{VaultPath: vaultPath})
 }
 
 // InitWithSettings initializes vault with an explicit settingsPath for harness registration.
 func InitWithSettings(vaultPath, settingsPath string) error {
-	resolved := ResolveVaultPath(vaultPath)
+	return InitWithOptions(InitOptions{
+		VaultPath:    vaultPath,
+		SettingsPath: settingsPath,
+	})
+}
+
+// InitWithOptions initializes vault directories, templates, and CLI/App harness permissions.
+func InitWithOptions(opts InitOptions) error {
+	harness, err := appconfig.NormalizeHarness(opts.Harness)
+	if err != nil {
+		return err
+	}
+	resolved := ResolveVaultPath(opts.VaultPath)
 
 	// 1. Create standard directories
 	dirs := []string{
@@ -297,8 +319,13 @@ func InitWithSettings(vaultPath, settingsPath string) error {
 		}
 	}
 
-	// 6. Ensure vaultPath and default AgentVault are in trustedWorkspaces
-	_ = ensureTrustedWorkspaces(resolved, settingsPath)
+	// 6. Ensure vaultPath and default AgentVault are whitelisted in CLI and App harnesses
+	if appconfig.TargetsCLI(harness) {
+		_ = ensureTrustedWorkspaces(resolved, opts.SettingsPath)
+	}
+	if err := ensureAppVaultPermissions(resolved, opts.AppConfigPath, harness); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -321,7 +348,7 @@ func ensureTrustedWorkspaces(vaultPath, explicitSettingsPath string) error {
 			if err != nil {
 				return nil
 			}
-			settingsPath = filepath.Join(homeDir, ".gemini", "antigravity", "settings.json")
+			settingsPath = filepath.Join(homeDir, ".gemini", "antigravity-cli", "settings.json")
 		}
 	}
 
@@ -376,6 +403,66 @@ func ensureTrustedWorkspaces(vaultPath, explicitSettingsPath string) error {
 		}
 	}
 
+	return nil
+}
+
+func ensureAppVaultPermissions(vaultPath, explicitAppConfigPath, harness string) error {
+	appConfigPath := explicitAppConfigPath
+	explicit := appConfigPath != ""
+	if !explicit {
+		if env := os.Getenv("AGENTKIT_APP_CONFIG_PATH"); env != "" {
+			appConfigPath = expandAndClean(env)
+			explicit = true
+		} else {
+			homeDir, err := os.UserHomeDir()
+			if err != nil {
+				return nil
+			}
+			appConfigPath = appconfig.DefaultAppConfigPath(filepath.Join(homeDir, ".gemini"))
+		}
+	}
+
+	if !appconfig.ShouldTargetApp(harness, appConfigPath, explicit) {
+		return nil
+	}
+
+	cfg, existed, err := appconfig.ReadConfig(appConfigPath)
+	if err != nil {
+		if harness == appconfig.HarnessApp || explicit {
+			return err
+		}
+		// Safe degrade when running under default dual-harness in a restricted/sandboxed shell
+		return nil
+	}
+	if cfg == nil {
+		cfg = make(map[string]interface{})
+	}
+
+	homeDir, _ := os.UserHomeDir()
+	vaultPaths := []string{vaultPath}
+	if homeDir != "" {
+		alt := filepath.Join(homeDir, "AgentVault")
+		if alt != vaultPath {
+			vaultPaths = append(vaultPaths, alt)
+		}
+	}
+
+	var perms []string
+	for _, vp := range vaultPaths {
+		perms = append(perms, fmt.Sprintf("read_file(%s)", vp), fmt.Sprintf("write_file(%s)", vp))
+	}
+
+	_, modified := appconfig.MergeGovernance(cfg, appconfig.MergeGovernanceOptions{
+		Permissions:   perms,
+		ApplyDefaults: !existed,
+	})
+	if modified || !existed {
+		if _, err := appconfig.WriteConfig(appConfigPath, cfg, existed, true); err != nil {
+			if harness == appconfig.HarnessApp || explicit {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

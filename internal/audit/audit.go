@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Cooper-Wallace/agentkit/internal/appconfig"
 	"github.com/Cooper-Wallace/agentkit/internal/apply"
 	"github.com/Cooper-Wallace/agentkit/internal/catalog"
 )
@@ -24,7 +25,8 @@ type AuditCheck struct {
 // AuditResult summarizes all compliance check results.
 type AuditResult struct {
 	Harness         string       `json:"harness"`
-	SettingsPath    string       `json:"settings_path"`
+	SettingsPath    string       `json:"settings_path,omitempty"`
+	AppConfigPath   string       `json:"app_config_path,omitempty"`
 	TotalChecks     int          `json:"total_checks"`
 	PassedChecks    int          `json:"passed_checks"`
 	ComplianceScore int          `json:"compliance_score"`
@@ -37,7 +39,9 @@ const MaxProjectAgentsLines = 120
 
 // AuditOptions provides flags and path overrides for the audit command.
 type AuditOptions struct {
+	Harness             string
 	SettingsPath        string
+	AppConfigPath       string
 	MCPPath             string
 	GeminiDir           string
 	OrchestrationPath   string
@@ -51,8 +55,13 @@ type AuditOptions struct {
 	Verbose             bool
 }
 
-// Run performs the 14 Antigravity compliance checks.
+// Run performs Antigravity CLI and/or Antigravity App compliance checks.
 func Run(opts AuditOptions) (*AuditResult, error) {
+	harness, err := appconfig.NormalizeHarness(opts.Harness)
+	if err != nil {
+		return nil, err
+	}
+
 	homeDir := opts.HomeDir
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -67,8 +76,16 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 
 	settingsPath := opts.SettingsPath
 	if settingsPath == "" {
-		settingsPath = filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+		settingsPath = appconfig.DefaultCLISettingsPath(geminiDir)
 	}
+
+	appConfigPath := opts.AppConfigPath
+	if appConfigPath == "" {
+		appConfigPath = appconfig.DefaultAppConfigPath(geminiDir)
+	}
+
+	targetCLI := appconfig.TargetsCLI(harness)
+	targetApp := appconfig.ShouldTargetApp(harness, appConfigPath, opts.AppConfigPath != "")
 
 	mcpPath := opts.MCPPath
 	if mcpPath == "" {
@@ -115,113 +132,29 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	mcpCat, _ := catalog.LoadEmbeddedMCP()
 	profilesCat, _ := catalog.LoadEmbeddedProfiles()
 
-	// Load user settings if present
+	// Load user CLI settings if targeting CLI
 	var userSettings map[string]interface{}
 	settingsExists := false
-	if data, err := os.ReadFile(settingsPath); err == nil {
-		if err := json.Unmarshal(data, &userSettings); err == nil {
-			settingsExists = true
-		}
-	}
-
 	userAllowSet := make(map[string]bool)
-	if settingsExists {
-		if pMap, ok := userSettings["permissions"].(map[string]interface{}); ok {
-			if allowList, ok := pMap["allow"].([]interface{}); ok {
-				for _, item := range allowList {
-					if s, ok := item.(string); ok {
-						userAllowSet[s] = true
+	if targetCLI {
+		if data, err := os.ReadFile(settingsPath); err == nil {
+			if err := json.Unmarshal(data, &userSettings); err == nil {
+				settingsExists = true
+			}
+		}
+		if settingsExists {
+			if pMap, ok := userSettings["permissions"].(map[string]interface{}); ok {
+				if allowList, ok := pMap["allow"].([]interface{}); ok {
+					for _, item := range allowList {
+						if s, ok := item.(string); ok {
+							userAllowSet[s] = true
+						}
 					}
 				}
 			}
 		}
 	}
 
-	var checks []AuditCheck
-	passedCount := 0
-
-	addCheck := func(id int, name, desc, status, msg string, passed bool) {
-		checks = append(checks, AuditCheck{
-			ID:          id,
-			Name:        name,
-			Description: desc,
-			Status:      status,
-			Message:     msg,
-			Passed:      passed,
-		})
-		if passed {
-			passedCount++
-		}
-	}
-
-	// 1. Settings File Existence Check
-	if settingsExists {
-		addCheck(1, "settings_file_exists", "Settings file exists", "pass",
-			fmt.Sprintf("Settings file exists (%s)", settingsPath), true)
-	} else {
-		addCheck(1, "settings_file_exists", "Settings file exists", "fail",
-			fmt.Sprintf("Settings file missing (%s)", settingsPath), false)
-	}
-
-	// 2. Permissions Allow List
-	var missingPerms []string
-	var activePerms []string
-	for _, p := range standardPermissions {
-		if userAllowSet[p] {
-			activePerms = append(activePerms, p)
-		} else {
-			missingPerms = append(missingPerms, p)
-		}
-	}
-	if len(missingPerms) == 0 {
-		addCheck(2, "standard_permissions_active", "Standard permissions active", "pass",
-			fmt.Sprintf("Standard Permissions: All %d pre-approved permissions active (%d/%d active)",
-				len(standardPermissions), len(activePerms), len(standardPermissions)), true)
-	} else {
-		addCheck(2, "standard_permissions_active", "Standard permissions active", "fail",
-			fmt.Sprintf("Standard Permissions: %d of %d permissions missing (%d/%d active)",
-				len(missingPerms), len(standardPermissions), len(activePerms), len(standardPermissions)), false)
-	}
-
-	// 3. Global Agent Directives Check
-	directivesDir := opts.GlobalDirectivesDir
-	if directivesDir == "" {
-		directivesDir = geminiDir
-	}
-	globalAgents := filepath.Join(directivesDir, "AGENTS.md")
-	globalGemini := filepath.Join(directivesDir, "GEMINI.md")
-	if fileExists(globalAgents) || fileExists(globalGemini) {
-		targetFound := globalAgents
-		if !fileExists(globalAgents) {
-			targetFound = globalGemini
-		}
-		addCheck(3, "global_directives_installed", "Global agent directives installed", "pass",
-			fmt.Sprintf("Global Agent Directives installed (%s)", targetFound), true)
-	} else {
-		addCheck(3, "global_directives_installed", "Global agent directives installed", "fail",
-			fmt.Sprintf("Global Agent Directives missing (%s)", globalAgents), false)
-	}
-
-	// 4. Non-workspace access setting
-	if userSettings != nil && userSettings["allowNonWorkspaceAccess"] == true {
-		addCheck(4, "workspace_boundary_enabled", "Workspace boundary setting", "pass",
-			"Workspace Boundary: 'allowNonWorkspaceAccess' enabled", true)
-	} else {
-		addCheck(4, "workspace_boundary_enabled", "Workspace boundary setting", "warn",
-			"Workspace Boundary: 'allowNonWorkspaceAccess' not explicitly enabled", false)
-	}
-
-	// 5. Trusted Workspaces Check
-	var userWorkspaces []string
-	if userSettings != nil {
-		if wsList, ok := userSettings["trustedWorkspaces"].([]interface{}); ok {
-			for _, item := range wsList {
-				if s, ok := item.(string); ok {
-					userWorkspaces = append(userWorkspaces, s)
-				}
-			}
-		}
-	}
 	expectedVaultPaths := map[string]bool{
 		filepath.Join(homeDir, "Documents", "AgentVault"): true,
 		filepath.Join(homeDir, "AgentVault"):             true,
@@ -234,95 +167,187 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	agentkitPath := filepath.Join(homeDir, "Projects", "agentkit")
 	repokitPath := filepath.Join(homeDir, "Projects", "repokit")
 
-	hasVault := false
-	hasAgentkit := false
-	hasRepokit := false
-	for _, ws := range userWorkspaces {
-		if expectedVaultPaths[ws] {
-			hasVault = true
-		}
-		if ws == agentkitPath {
-			hasAgentkit = true
-		}
-		if ws == repokitPath {
-			hasRepokit = true
+	var checks []AuditCheck
+	passedCount := 0
+	nextID := 1
+
+	addCheck := func(name, desc, status, msg string, passed bool) {
+		checks = append(checks, AuditCheck{
+			ID:          nextID,
+			Name:        name,
+			Description: desc,
+			Status:      status,
+			Message:     msg,
+			Passed:      passed,
+		})
+		nextID++
+		if passed {
+			passedCount++
 		}
 	}
 
-	if hasVault && hasAgentkit && hasRepokit {
-		addCheck(5, "trusted_workspaces_whitelisted", "Trusted workspaces whitelisted", "pass",
-			"Trusted Workspaces: AgentVault, agentkit, and repokit whitelisted", true)
+	if targetCLI {
+		// 1. Settings File Existence Check
+		if settingsExists {
+			addCheck("settings_file_exists", "Settings file exists", "pass",
+				fmt.Sprintf("Settings file exists (%s)", settingsPath), true)
+		} else {
+			addCheck("settings_file_exists", "Settings file exists", "fail",
+				fmt.Sprintf("Settings file missing (%s)", settingsPath), false)
+		}
+
+		// 2. Permissions Allow List
+		var missingPerms []string
+		var activePerms []string
+		for _, p := range standardPermissions {
+			if userAllowSet[p] {
+				activePerms = append(activePerms, p)
+			} else {
+				missingPerms = append(missingPerms, p)
+			}
+		}
+		if len(missingPerms) == 0 {
+			addCheck("standard_permissions_active", "Standard permissions active", "pass",
+				fmt.Sprintf("Standard Permissions: All %d pre-approved permissions active (%d/%d active)",
+					len(standardPermissions), len(activePerms), len(standardPermissions)), true)
+		} else {
+			addCheck("standard_permissions_active", "Standard permissions active", "fail",
+				fmt.Sprintf("Standard Permissions: %d of %d permissions missing (%d/%d active)",
+					len(missingPerms), len(standardPermissions), len(activePerms), len(standardPermissions)), false)
+		}
+	}
+
+	// Global Agent Directives Check
+	directivesDir := opts.GlobalDirectivesDir
+	if directivesDir == "" {
+		directivesDir = geminiDir
+	}
+	globalAgents := filepath.Join(directivesDir, "AGENTS.md")
+	globalGemini := filepath.Join(directivesDir, "GEMINI.md")
+	if fileExists(globalAgents) || fileExists(globalGemini) {
+		targetFound := globalAgents
+		if !fileExists(globalAgents) {
+			targetFound = globalGemini
+		}
+		addCheck("global_directives_installed", "Global agent directives installed", "pass",
+			fmt.Sprintf("Global Agent Directives installed (%s)", targetFound), true)
 	} else {
-		var missingWS []string
-		if !hasVault {
-			missingWS = append(missingWS, fmt.Sprintf("AgentVault (%s)", filepath.Join(homeDir, "Documents", "AgentVault")))
-		}
-		if !hasAgentkit {
-			missingWS = append(missingWS, fmt.Sprintf("agentkit (%s)", agentkitPath))
-		}
-		if !hasRepokit {
-			missingWS = append(missingWS, fmt.Sprintf("repokit (%s)", repokitPath))
-		}
-		addCheck(5, "trusted_workspaces_whitelisted", "Trusted workspaces whitelisted", "warn",
-			fmt.Sprintf("Trusted Workspaces: Required workspace path(s) missing from trustedWorkspaces (%s)",
-				strings.Join(missingWS, ", ")), false)
+		addCheck("global_directives_installed", "Global agent directives installed", "fail",
+			fmt.Sprintf("Global Agent Directives missing (%s)", globalAgents), false)
 	}
 
-	// 6. Native File Access Permissions Check
-	hasReadVault := false
-	for vPath := range expectedVaultPaths {
-		if userAllowSet[fmt.Sprintf("read_file(%s)", vPath)] {
-			hasReadVault = true
-			break
+	if targetCLI {
+		// Non-workspace access setting
+		if userSettings != nil && userSettings["allowNonWorkspaceAccess"] == true {
+			addCheck("workspace_boundary_enabled", "Workspace boundary setting", "pass",
+				"Workspace Boundary: 'allowNonWorkspaceAccess' enabled", true)
+		} else {
+			addCheck("workspace_boundary_enabled", "Workspace boundary setting", "warn",
+				"Workspace Boundary: 'allowNonWorkspaceAccess' not explicitly enabled", false)
+		}
+
+		// Trusted Workspaces Check
+		var userWorkspaces []string
+		if userSettings != nil {
+			if wsList, ok := userSettings["trustedWorkspaces"].([]interface{}); ok {
+				for _, item := range wsList {
+					if s, ok := item.(string); ok {
+						userWorkspaces = append(userWorkspaces, s)
+					}
+				}
+			}
+		}
+
+		hasVault := false
+		hasAgentkit := false
+		hasRepokit := false
+		for _, ws := range userWorkspaces {
+			if expectedVaultPaths[ws] {
+				hasVault = true
+			}
+			if ws == agentkitPath {
+				hasAgentkit = true
+			}
+			if ws == repokitPath {
+				hasRepokit = true
+			}
+		}
+
+		if hasVault && hasAgentkit && hasRepokit {
+			addCheck("trusted_workspaces_whitelisted", "Trusted workspaces whitelisted", "pass",
+				"Trusted Workspaces: AgentVault, agentkit, and repokit whitelisted", true)
+		} else {
+			var missingWS []string
+			if !hasVault {
+				missingWS = append(missingWS, fmt.Sprintf("AgentVault (%s)", filepath.Join(homeDir, "Documents", "AgentVault")))
+			}
+			if !hasAgentkit {
+				missingWS = append(missingWS, fmt.Sprintf("agentkit (%s)", agentkitPath))
+			}
+			if !hasRepokit {
+				missingWS = append(missingWS, fmt.Sprintf("repokit (%s)", repokitPath))
+			}
+			addCheck("trusted_workspaces_whitelisted", "Trusted workspaces whitelisted", "warn",
+				fmt.Sprintf("Trusted Workspaces: Required workspace path(s) missing from trustedWorkspaces (%s)",
+					strings.Join(missingWS, ", ")), false)
+		}
+
+		// Native File Access Permissions Check
+		hasReadVault := false
+		for vPath := range expectedVaultPaths {
+			if userAllowSet[fmt.Sprintf("read_file(%s)", vPath)] {
+				hasReadVault = true
+				break
+			}
+		}
+		hasReadAgentkit := userAllowSet[fmt.Sprintf("read_file(%s)", agentkitPath)]
+		hasReadRepokit := userAllowSet[fmt.Sprintf("read_file(%s)", repokitPath)]
+
+		if hasReadVault && hasReadAgentkit && hasReadRepokit {
+			addCheck("native_file_access_active", "Native file access permissions active", "pass",
+				"Native File Access: AgentVault, agentkit, and repokit read permissions active", true)
+		} else {
+			var missingFP []string
+			if !hasReadVault {
+				missingFP = append(missingFP, fmt.Sprintf("AgentVault (read_file(%s))", filepath.Join(homeDir, "Documents", "AgentVault")))
+			}
+			if !hasReadAgentkit {
+				missingFP = append(missingFP, fmt.Sprintf("agentkit (read_file(%s))", agentkitPath))
+			}
+			if !hasReadRepokit {
+				missingFP = append(missingFP, fmt.Sprintf("repokit (read_file(%s))", repokitPath))
+			}
+			addCheck("native_file_access_active", "Native file access permissions active", "warn",
+				fmt.Sprintf("Native File Access: Required read_file permission(s) missing from permissions.allow (%s)",
+					strings.Join(missingFP, ", ")), false)
+		}
+
+		// Color Scheme Check (Always passes, informational if not dark)
+		if userSettings != nil && userSettings["colorScheme"] == "dark" {
+			addCheck("ui_theme_configured", "UI Theme configured", "pass",
+				"UI Theme: 'colorScheme' set to 'dark'", true)
+		} else {
+			scheme := "not set"
+			if userSettings != nil && userSettings["colorScheme"] != nil {
+				scheme = fmt.Sprintf("%v", userSettings["colorScheme"])
+			}
+			addCheck("ui_theme_configured", "UI Theme configured", "info",
+				fmt.Sprintf("UI Theme: 'colorScheme' is '%s'", scheme), true)
 		}
 	}
-	hasReadAgentkit := userAllowSet[fmt.Sprintf("read_file(%s)", agentkitPath)]
-	hasReadRepokit := userAllowSet[fmt.Sprintf("read_file(%s)", repokitPath)]
 
-	if hasReadVault && hasReadAgentkit && hasReadRepokit {
-		addCheck(6, "native_file_access_active", "Native file access permissions active", "pass",
-			"Native File Access: AgentVault, agentkit, and repokit read permissions active", true)
-	} else {
-		var missingFP []string
-		if !hasReadVault {
-			missingFP = append(missingFP, fmt.Sprintf("AgentVault (read_file(%s))", filepath.Join(homeDir, "Documents", "AgentVault")))
-		}
-		if !hasReadAgentkit {
-			missingFP = append(missingFP, fmt.Sprintf("agentkit (read_file(%s))", agentkitPath))
-		}
-		if !hasReadRepokit {
-			missingFP = append(missingFP, fmt.Sprintf("repokit (read_file(%s))", repokitPath))
-		}
-		addCheck(6, "native_file_access_active", "Native file access permissions active", "warn",
-			fmt.Sprintf("Native File Access: Required read_file permission(s) missing from permissions.allow (%s)",
-				strings.Join(missingFP, ", ")), false)
-	}
-
-	// 7. Color Scheme Check (Always passes, informational if not dark)
-	if userSettings != nil && userSettings["colorScheme"] == "dark" {
-		addCheck(7, "ui_theme_configured", "UI Theme configured", "pass",
-			"UI Theme: 'colorScheme' set to 'dark'", true)
-	} else {
-		scheme := "not set"
-		if userSettings != nil && userSettings["colorScheme"] != nil {
-			scheme = fmt.Sprintf("%v", userSettings["colorScheme"])
-		}
-		addCheck(7, "ui_theme_configured", "UI Theme configured", "info",
-			fmt.Sprintf("UI Theme: 'colorScheme' is '%s'", scheme), true)
-	}
-
-	// 8. PATH verification for ~/.local/bin
+	// PATH verification for ~/.local/bin
 	localBin := filepath.Join(homeDir, ".local", "bin")
 	currentPath := os.Getenv("PATH")
 	if strings.Contains(":"+currentPath+":", ":"+localBin+":") {
-		addCheck(8, "env_path_includes_local_bin", "Environment PATH includes local bin", "pass",
+		addCheck("env_path_includes_local_bin", "Environment PATH includes local bin", "pass",
 			fmt.Sprintf("Environment PATH includes %s", localBin), true)
 	} else {
-		addCheck(8, "env_path_includes_local_bin", "Environment PATH includes local bin", "warn",
+		addCheck("env_path_includes_local_bin", "Environment PATH includes local bin", "warn",
 			fmt.Sprintf("Environment PATH missing %s", localBin), false)
 	}
 
-	// 9. MCP Server Standards Check
+	// MCP Server Standards Check
 	stdMCPServers := []string{"github", "fetch", "repomix"}
 	if mcpCat != nil && len(mcpCat.MCPServers) > 0 {
 		stdMCPServers = nil
@@ -352,18 +377,16 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	}
 
 	if len(missingMCP) == 0 {
-		addCheck(9, "mcp_configuration_compliant", "MCP configuration compliant", "pass",
+		addCheck("mcp_configuration_compliant", "MCP configuration compliant", "pass",
 			fmt.Sprintf("MCP Configuration: All %d standard servers configured (%s)", len(stdMCPServers), mcpPath), true)
 	} else {
-		addCheck(9, "mcp_configuration_compliant", "MCP configuration compliant", "fail",
+		addCheck("mcp_configuration_compliant", "MCP configuration compliant", "fail",
 			fmt.Sprintf("MCP Configuration: %d of %d standard servers missing (%s)",
 				len(missingMCP), len(stdMCPServers), strings.Join(missingMCP, ", ")), false)
 	}
 
-	// 10, 11, 12. Standard Plugins Audit
-	standardPlugins := []string{"autonomous-orchestrator", "quota-guardian", "wake-lock"}
-	for idx, pName := range standardPlugins {
-		checkID := 10 + idx
+	// Standard Plugins Audit
+	for _, pName := range appconfig.StandardPlugins {
 		targetPlugin := filepath.Join(pluginsDir, pName)
 		manifest := filepath.Join(targetPlugin, "plugin.json")
 		if fileExists(manifest) {
@@ -380,22 +403,22 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 				}
 			}
 			if allExec {
-				addCheck(checkID, fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
+				addCheck(fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
 					fmt.Sprintf("Plugin '%s' installed and operational", pName), "pass",
 					fmt.Sprintf("Plugin '%s' installed and operational (%s)", pName, targetPlugin), true)
 			} else {
-				addCheck(checkID, fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
+				addCheck(fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
 					fmt.Sprintf("Plugin '%s' installed and operational", pName), "warn",
 					fmt.Sprintf("Plugin '%s' scripts missing executable permission (+x)", pName), true)
 			}
 		} else {
-			addCheck(checkID, fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
+			addCheck(fmt.Sprintf("plugin_%s_installed", strings.ReplaceAll(pName, "-", "_")),
 				fmt.Sprintf("Plugin '%s' installed and operational", pName), "fail",
 				fmt.Sprintf("Plugin '%s' missing (%s)", pName, targetPlugin), false)
 		}
 	}
 
-	// 13. Orchestration Profile Audit
+	// Orchestration Profile Audit
 	var configuredProfile string
 	if userSettings != nil {
 		if p, ok := userSettings["orchestrationProfile"].(string); ok && p != "" {
@@ -424,14 +447,14 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 				profDesc = pInfo.Description
 			}
 		}
-		addCheck(13, "orchestration_profile_recorded", "Orchestration profile recorded", "pass",
+		addCheck("orchestration_profile_recorded", "Orchestration profile recorded", "pass",
 			fmt.Sprintf("Orchestration Profile: '%s' active (%s)", configuredProfile, profDesc), true)
 	} else {
-		addCheck(13, "orchestration_profile_recorded", "Orchestration profile recorded", "warn",
+		addCheck("orchestration_profile_recorded", "Orchestration profile recorded", "warn",
 			"Orchestration Profile: No profile explicitly recorded (default fallback: carbon-flash)", false)
 	}
 
-	// 14. Global Skills Registry Audit
+	// Global Skills Registry Audit
 	skillsConfigured := false
 	if fileExists(skillsPath) {
 		if sData, err := os.ReadFile(skillsPath); err == nil {
@@ -452,16 +475,120 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	}
 
 	if skillsConfigured {
-		addCheck(14, "global_skills_registry_configured", "Global skills registry configured", "pass",
+		addCheck("global_skills_registry_configured", "Global skills registry configured", "pass",
 			fmt.Sprintf("Global Skills Registry: configured (%s)", skillsPath), true)
 	} else {
-		addCheck(14, "global_skills_registry_configured", "Global skills registry configured", "fail",
+		addCheck("global_skills_registry_configured", "Global skills registry configured", "fail",
 			fmt.Sprintf("Global Skills Registry: project skills missing from %s", skillsPath), false)
 	}
 
-	// 15. Optional Project Directives Progressive Disclosure Audit
+	// Antigravity App Governance Checks (when targeting App)
+	if targetApp {
+		appCfg, appExists, appErr := appconfig.ReadConfig(appConfigPath)
+		switch {
+		case appErr != nil:
+			addCheck("app_config_exists", "Antigravity App config readable and valid", "fail",
+				fmt.Sprintf("Antigravity App Config: %v", appErr), false)
+		case !appExists:
+			addCheck("app_config_exists", "Antigravity App config readable and valid", "fail",
+				fmt.Sprintf("Antigravity App Config missing (%s)", appConfigPath), false)
+		default:
+			addCheck("app_config_exists", "Antigravity App config readable and valid", "pass",
+				fmt.Sprintf("Antigravity App Config exists (%s)", appConfigPath), true)
+		}
+
+		appAllowSet := appconfig.ExtractGlobalAllowSet(appCfg)
+
+		var appMissingPerms []string
+		var appActivePerms []string
+		for _, p := range standardPermissions {
+			if appAllowSet[p] {
+				appActivePerms = append(appActivePerms, p)
+			} else {
+				appMissingPerms = append(appMissingPerms, p)
+			}
+		}
+		if appErr == nil && appExists && len(appMissingPerms) == 0 {
+			addCheck("app_standard_permissions_active", "Antigravity App standard permissions active", "pass",
+				fmt.Sprintf("App Standard Permissions: All %d pre-approved permissions active (%d/%d active)",
+					len(standardPermissions), len(appActivePerms), len(standardPermissions)), true)
+		} else {
+			addCheck("app_standard_permissions_active", "Antigravity App standard permissions active", "fail",
+				fmt.Sprintf("App Standard Permissions: %d of %d permissions missing (%d/%d active)",
+					len(appMissingPerms), len(standardPermissions), len(appActivePerms), len(standardPermissions)), false)
+		}
+
+		hasAppVault := false
+		for vPath := range expectedVaultPaths {
+			if appconfig.HasFileGrant(appAllowSet, "read_file", vPath, homeDir) &&
+				appconfig.HasFileGrant(appAllowSet, "write_file", vPath, homeDir) {
+				hasAppVault = true
+				break
+			}
+		}
+		hasAppAgentkit := appconfig.HasFileGrant(appAllowSet, "read_file", agentkitPath, homeDir) &&
+			appconfig.HasFileGrant(appAllowSet, "write_file", agentkitPath, homeDir)
+		hasAppRepokit := appconfig.HasFileGrant(appAllowSet, "read_file", repokitPath, homeDir) &&
+			appconfig.HasFileGrant(appAllowSet, "write_file", repokitPath, homeDir)
+
+		if appErr == nil && appExists && hasAppVault && hasAppAgentkit && hasAppRepokit {
+			addCheck("app_native_file_access_active", "Antigravity App workspace file grants active", "pass",
+				"App Native File Access: AgentVault, agentkit, and repokit read/write grants active", true)
+		} else {
+			var missingAppFP []string
+			if !hasAppVault {
+				missingAppFP = append(missingAppFP, fmt.Sprintf("AgentVault (%s)", filepath.Join(homeDir, "Documents", "AgentVault")))
+			}
+			if !hasAppAgentkit {
+				missingAppFP = append(missingAppFP, fmt.Sprintf("agentkit (%s)", agentkitPath))
+			}
+			if !hasAppRepokit {
+				missingAppFP = append(missingAppFP, fmt.Sprintf("repokit (%s)", repokitPath))
+			}
+			addCheck("app_native_file_access_active", "Antigravity App workspace file grants active", "warn",
+				fmt.Sprintf("App Native File Access: read_file/write_file grants missing in globalPermissionGrants.allow (%s)",
+					strings.Join(missingAppFP, ", ")), false)
+		}
+
+		var disabledPlugins []string
+		for _, pName := range appconfig.StandardPlugins {
+			enabled, configured := appconfig.IsPluginEnabled(appCfg, pName)
+			if !configured || !enabled {
+				disabledPlugins = append(disabledPlugins, pName)
+			}
+		}
+		if appErr == nil && appExists && len(disabledPlugins) == 0 {
+			addCheck("app_plugins_enabled", "Antigravity App standard plugins enabled", "pass",
+				"App Plugins: All 3 standard plugins enabled in config.json", true)
+		} else {
+			addCheck("app_plugins_enabled", "Antigravity App standard plugins enabled", "fail",
+				fmt.Sprintf("App Plugins: %d standard plugin(s) not enabled in config.json (%s)",
+					len(disabledPlugins), strings.Join(disabledPlugins, ", ")), false)
+		}
+
+		sandboxOn, sandboxExplicit := appconfig.TerminalSandboxEnabled(appCfg)
+		if appErr == nil && appExists && sandboxOn {
+			if sandboxExplicit {
+				addCheck("app_terminal_sandbox_enabled", "Antigravity App terminal sandbox enabled", "pass",
+					"App Terminal Sandbox: 'enableTerminalSandbox' enabled", true)
+			} else {
+				addCheck("app_terminal_sandbox_enabled", "Antigravity App terminal sandbox enabled", "info",
+					"App Terminal Sandbox: enabled by default ('enableTerminalSandbox' unset)", true)
+			}
+		} else if appErr == nil && appExists {
+			addCheck("app_terminal_sandbox_enabled", "Antigravity App terminal sandbox enabled", "warn",
+				"App Terminal Sandbox: 'enableTerminalSandbox' is explicitly disabled", false)
+		} else {
+			addCheck("app_terminal_sandbox_enabled", "Antigravity App terminal sandbox enabled", "warn",
+				"App Terminal Sandbox: unable to verify without valid config.json", false)
+		}
+	}
+
+	// Optional Project Directives Progressive Disclosure Audit
 	if strings.TrimSpace(opts.ProjectDir) != "" {
 		check := CheckProjectDirectives(opts.ProjectDir)
+		check.ID = nextID
+		nextID++
 		checks = append(checks, check)
 		if check.Passed {
 			passedCount++
@@ -476,26 +603,37 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	compliant := passedCount == totalChecks
 
 	result := &AuditResult{
-		Harness:         "antigravity",
-		SettingsPath:    settingsPath,
+		Harness:         harness,
 		TotalChecks:     totalChecks,
 		PassedChecks:    passedCount,
 		ComplianceScore: score,
 		Compliant:       compliant,
 		Checks:          checks,
 	}
+	if targetCLI {
+		result.SettingsPath = settingsPath
+	}
+	if targetApp {
+		result.AppConfigPath = appConfigPath
+	}
 
 	// If --fix was requested and not yet compliant, apply fixes and re-audit
 	if opts.Fix && !compliant {
+		directivesSrc := ""
+		if resolved, err := filepath.EvalSymlinks(filepath.Join(geminiDir, "AGENTS.md")); err == nil && fileExists(resolved) {
+			directivesSrc = resolved
+		}
 		applyOpts := apply.ApplyOptions{
-			SettingsPath:        settingsPath,
+			Harness:             harness,
+			SettingsPath:        opts.SettingsPath,
+			AppConfigPath:       opts.AppConfigPath,
 			MCPPath:             mcpPath,
 			GeminiDir:           geminiDir,
 			OrchestrationPath:   orchPath,
 			PluginsDir:          pluginsDir,
 			ProjectSkillsDir:    projectSkillsDir,
 			HomeDir:             homeDir,
-			GlobalDirectivesSrc: filepath.Join(geminiDir, "AGENTS.md"),
+			GlobalDirectivesSrc: directivesSrc,
 		}
 		if _, err := apply.Apply(applyOpts); err == nil {
 			// Re-run without fix to prevent loop
@@ -513,7 +651,12 @@ func FormatAudit(res *AuditResult) string {
 	var sb strings.Builder
 	sb.WriteString("\nAuditing Google Antigravity Standards via agentkit\n")
 	sb.WriteString(fmt.Sprintf("Harness: %s\n", res.Harness))
-	sb.WriteString(fmt.Sprintf("Target Settings: %s\n", res.SettingsPath))
+	if res.SettingsPath != "" {
+		sb.WriteString(fmt.Sprintf("Target Settings: %s\n", res.SettingsPath))
+	}
+	if res.AppConfigPath != "" {
+		sb.WriteString(fmt.Sprintf("Target App Config: %s\n", res.AppConfigPath))
+	}
 
 	for _, c := range res.Checks {
 		var symbol string

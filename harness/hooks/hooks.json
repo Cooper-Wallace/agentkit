@@ -25,7 +25,7 @@
     "description": "PostToolUse hook to auto-format files or run linters after file modifications.",
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content",
+        "matcher": "write_file|edit_file",
         "hooks": [
           {
             "type": "command",
