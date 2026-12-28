@@ -1,0 +1,48 @@
+{
+  "name": "design-panel",
+  "description": "Antigravity run_workflow adapter for the portable multi-model design review panel (Blind Round 1 -> Anonymized Round 2 Cross-Examination).",
+  "entry": "design_panel.py",
+  "args_schema": {
+    "type": "object",
+    "required": ["proposal_path"],
+    "additionalProperties": false,
+    "properties": {
+      "proposal_path": {
+        "type": "string",
+        "description": "Absolute or workspace-relative path to the RFC, plan.md, or diff to review."
+      },
+      "proposal_title": {
+        "type": "string",
+        "description": "Human-readable title for the generated review report."
+      },
+      "context_summary": {
+        "type": "string",
+        "description": "Optional brief summary of constraints, target repo, and goals."
+      },
+      "harness": {
+        "type": "string",
+        "default": "antigravity-app",
+        "description": "Target harness passed to agentkit quota resolve-panel."
+      },
+      "seats": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Optional seat subset (defaults to architect, adversarial-critic, pragmatist)."
+      },
+      "output_path": {
+        "type": "string",
+        "description": "Optional output path to write the synthesized design-review.md report."
+      },
+      "max_tokens": {
+        "type": "integer",
+        "default": 300000,
+        "description": "Total token cap across both rounds via with_budget."
+      },
+      "max_seconds": {
+        "type": "integer",
+        "default": 300,
+        "description": "Wall-clock timeout in seconds via with_budget."
+      }
+    }
+  }
+}

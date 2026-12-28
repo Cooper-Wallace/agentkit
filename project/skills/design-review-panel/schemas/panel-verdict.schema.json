@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DesignPanelVerdict",
+  "description": "Strict structured verdict emitted by each independent panelist during a multi-model design review round.",
+  "type": "object",
+  "required": [
+    "verdict",
+    "confidence",
+    "summary",
+    "blocking_issues",
+    "non_blocking_suggestions",
+    "tradeoffs",
+    "open_questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["approve", "approve_with_changes", "block"],
+      "description": "Overall review verdict. Use 'block' if any critical or high severity issue must be fixed before implementation."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "Reviewer confidence score between 0.0 and 1.0."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Concise 2-4 sentence executive assessment from this seat's perspective."
+    },
+    "blocking_issues": {
+      "type": "array",
+      "description": "Issues that must be resolved prior to implementation or promotion.",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "area", "rationale", "concrete_fix"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "high", "medium"]
+          },
+          "area": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "concrete_fix": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "non_blocking_suggestions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tradeoffs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
