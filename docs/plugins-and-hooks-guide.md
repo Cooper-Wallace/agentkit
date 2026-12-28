@@ -21,7 +21,7 @@ The following lifecycle hooks represent core automation and safety components im
 ### A. PreToolUse Subagent Delegation Guard
 - **Lifecycle Event**: `PreToolUse` matching `edit_file|write_file`
 - **Script**: `scripts/guard-subagent-delegation.sh`
-- **Purpose**: Enforces cognitive tiering by blocking standalone Root Orchestrators (`Gemini 4 Carbon`, `Gemini 4 Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`) from directly editing project code, tests, or UI files outside a post-`exit_plan_mode` execution phase (`Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` / `Gemini 4 Neon` / `Gemini 4 Hydrogen` / `Gemini 3.8 Flash` / `Flash Lite` / `Haiku`), ensuring standalone implementation work is delegated to worker subagents.
+- **Purpose**: Enforces cognitive tiering by blocking standalone Root Orchestrators (`Gemini Carbon`, `Gemini Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`) from directly editing project code, tests, or UI files outside a post-`exit_plan_mode` execution phase (`Orchestrator (Carbon)` / `Orchestrator (Argon)` / `Orchestrator (Neon)` / `Gemini Neon` / `Gemini Helium` / `Gemini Hydrogen` / `Flash` / `Flash Lite` / `Haiku`), ensuring standalone implementation work is delegated to worker subagents.
 
 ### B. PreToolUse Git & Filesystem Safety Gate
 - **Lifecycle Event**: `PreToolUse` matching `run_command`
@@ -112,7 +112,7 @@ When a candidate command is intercepted, `agentkit hook filter-and-wrap` returns
 The following production plugins are bundled with `agentkit` to govern autonomous multi-model orchestration, token economy, and quota safety:
 
 ### 1. `autonomous-orchestrator` (Cognitive Tiering & Headroom CCR)
-- **Purpose**: Enforces cognitive tiering, context window preservation, Headroom CCR token compression, and git safety gates across `Orchestrator (Carbon)`, `Gemini 4 Carbon`, `Orchestrator (Argon)`, `Gemini 4 Argon`, `Orchestrator (Neon)`, `Gemini 4 Neon`, `Gemini 4 Hydrogen`, `Gemini 3.8 Flash`, `Claude Opus 5.5`, and `Claude Sonnet 5.5`.
+- **Purpose**: Enforces cognitive tiering, context window preservation, Headroom CCR token compression, and git safety gates across `Orchestrator (Carbon)`, `Gemini Carbon`, `Orchestrator (Argon)` (Enterprise), `Gemini Argon` (Enterprise), `Orchestrator (Neon)`, `Gemini Neon`, `Gemini Helium`, `Gemini Hydrogen`, `Claude Opus 5.5`, and `Claude Sonnet 5.5`.
 - **Components & Architecture**:
   - **Hooks**:
     - `PreToolUse` matching `edit_file|write_file` -> `scripts/guard-subagent-delegation.sh`: Blocks standalone Root Orchestrators from directly modifying project source code, tests, or UI files outside a post-`exit_plan_mode` execution phase, mandating delegation to worker subagents.
@@ -132,10 +132,10 @@ The following production plugins are bundled with `agentkit` to govern autonomou
     - `agentkit hook guard-quota`: Intercepts `invoke_subagent` calls. Evaluates task complexity tag (`[complexity: low|med|high]`), checks remaining quota in the target model family, and automatically rewrites the subagent `Model` argument to a healthy fallback family when quota drops below 15%. If all groups drop below 5%, denies execution with `QUOTA WRAP-UP:`.
   - **Configuration (`config/quota.json`)**:
     - `thresholds`: `{"switch_threshold": 0.15, "wrapup_threshold": 0.05, "cache_ttl_seconds": 60}`
-    - `groups`: Maps model identifiers to 3 quota groups:
-      - `gemini`: Orchestrator (Neon), Gemini 4 Neon (`Low`/`Medium`/`High`/`XHigh`), Gemini 4 Hydrogen (`Low`/`Medium`/`High`/`XHigh`), Gemini 3.8 Flash (`Low`/`Medium`/`High`), Gemini 3.8 Flash Lite
+    - `groups`: Maps model identifiers to 3 canonical quota groups (mirroring `gemini` quota into `argon` when live Antigravity payloads report only the 2 unified groups `Gemini Models` and `Claude and GPT models`):
+      - `gemini`: Orchestrator (Neon), Gemini Neon (`Low`/`Medium`/`High`/`XHigh`), Gemini Helium (`Low`/`Medium`/`High`/`XHigh`), Gemini Hydrogen (`Low`/`Medium`/`High`/`XHigh`), Flash / Flash Lite
       - `claude`: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B
-      - `argon`: Orchestrator (Carbon), Gemini 4 Carbon (`Low`/`Medium`/`High`), Orchestrator (Argon), Gemini 4 Argon (`Low`/`Medium`/`High`)
+      - `argon`: Orchestrator (Carbon), Gemini Carbon (`Low`/`Medium`/`High`), Orchestrator (Argon), Gemini Argon (`Low`/`Medium`/`High`, Enterprise tier)
     - `complexity_to_model`:
       - `low`: `flash_lite` (file moves/renames, mechanical find-replace, formatting, doc typos, simple one-command inspection).
       - `med`: `flash` (feature code, tests, localized refactors).
