@@ -3,7 +3,7 @@ project_name: agentkit
 
 builds:
   - id: standard-binary
-    main: ./cmd/agentkit
+    main: ./cli/cmd/agentkit
     binary: agentkit
     env:
       - CGO_ENABLED=0
@@ -16,7 +16,7 @@ builds:
       - arm64
 
   - id: gh-extension-binary
-    main: ./cmd/agentkit
+    main: ./cli/cmd/agentkit
     binary: gh-agentkit
     env:
       - CGO_ENABLED=0

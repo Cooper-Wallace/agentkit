@@ -20,7 +20,7 @@ fi
 
 echo -e "\033[1;34m[INFO]\033[0m Compiling agentkit from source..."
 cd "$SCRIPT_DIR"
-go build -ldflags="-s -w" -o "${TARGET_BIN}" ./cmd/agentkit
+go build -ldflags="-s -w" -o "${TARGET_BIN}" ./cli/cmd/agentkit
 chmod +x "${TARGET_BIN}"
 
 # Remove legacy symlinks if present
