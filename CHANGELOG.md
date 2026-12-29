@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0 (2026-12-29)
+
+### Breaking Changes
+
+* **task:** replace dag stub with agent-native task tracker, GitHub sync, and hooks (#36) (cfba645)
+
+### Bug Fixes
+
+* **task:** support multi-root workspaces, fresh last_synced, and parent cycle checks (#38) (e902b02)
+* **release:** restore GoReleaser cli/cmd/agentkit entrypoint and add path test (#35) (773cc92)
+
 ## 1.1.1 (2026-12-28)
 
 ### Bug Fixes
