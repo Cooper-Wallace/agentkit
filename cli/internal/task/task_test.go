@@ -639,3 +639,108 @@ func TestDetectRepoContextAndSpawnDetached(t *testing.T) {
 		t.Fatalf("expected SpawnDetachedSync to fail for missing binary")
 	}
 }
+
+func TestSyncWritesFreshLastSyncedAndCommentsPagination(t *testing.T) {
+	vaultDir := t.TempDir()
+	store := NewStore(vaultDir)
+
+	runner := &mockRunner{
+		fn: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) >= 2 && args[0] == "issue" && args[1] == "list" {
+				return []byte(`[{"number":59,"title":"Propagation issue","state":"OPEN","url":"https://github.com/Cooper-Wallace/repokit/issues/59","body":"Details","updatedAt":"2026-12-29T00:00:00Z","labels":[{"name":"bug"}]}]`), nil
+			}
+			if len(args) >= 2 && args[0] == "api" && strings.Contains(args[1], "comments?per_page=100") {
+				return []byte(`[]`), nil
+			}
+			if len(args) >= 4 && args[0] == "api" && args[1] == "--method" && args[2] == "POST" {
+				return []byte(`{"id":901}`), nil
+			}
+			return nil, errors.New("unexpected command: " + strings.Join(args, " "))
+		},
+	}
+
+	// First sync must write fresh last_synced timestamp into Markdown (not "never")
+	res, err := Sync(context.Background(), store, SyncOptions{
+		Project: "repokit",
+		Repo:    "Cooper-Wallace/repokit",
+		Force:   true,
+		Runner:  runner,
+	})
+	if err != nil || res.Status != "synced" || res.Imported != 1 {
+		t.Fatalf("first sync failed: %+v err=%v", res, err)
+	}
+	mdBytes, err := os.ReadFile(store.ProjectMarkdownPath("repokit"))
+	if err != nil {
+		t.Fatalf("failed reading project markdown: %v", err)
+	}
+	md := string(mdBytes)
+	if strings.Contains(md, "last_synced: never") || !strings.Contains(md, "last_synced: 20") {
+		t.Fatalf("expected fresh RFC3339 last_synced in markdown, got:\n%s", md)
+	}
+
+	// Add a subtask and verify --push uses ?per_page=100 on GET and clean endpoint on POST
+	tasks, _ := store.LoadProject("repokit")
+	if _, _, err := store.AddTask(&Task{
+		Project:  "repokit",
+		Title:    "Subtask 1",
+		ParentID: tasks[0].ID,
+	}); err != nil {
+		t.Fatalf("AddTask subtask failed: %v", err)
+	}
+
+	pushRes, err := Sync(context.Background(), store, SyncOptions{
+		Project: "repokit",
+		Repo:    "Cooper-Wallace/repokit",
+		Push:    true,
+		Force:   true,
+		Runner:  runner,
+	})
+	if err != nil || pushRes.PushedComments != 1 {
+		t.Fatalf("push sync failed: %+v err=%v", pushRes, err)
+	}
+
+	sawPaginatedGet := false
+	sawCleanPost := false
+	for _, call := range runner.calls {
+		joined := strings.Join(call, " ")
+		if strings.Contains(joined, "repos/Cooper-Wallace/repokit/issues/59/comments?per_page=100") {
+			sawPaginatedGet = true
+		}
+		if strings.Contains(joined, "--method POST repos/Cooper-Wallace/repokit/issues/59/comments ") {
+			sawCleanPost = true
+		}
+	}
+	if !sawPaginatedGet || !sawCleanPost {
+		t.Fatalf("expected paginated GET and clean POST endpoints, calls=%v", runner.calls)
+	}
+}
+
+func TestValidateGraphRejectsParentHierarchyCycles(t *testing.T) {
+	// Self-parent rejection
+	selfParent := []*Task{
+		{ID: "ak-0001", Project: "demo", Title: "Self", ParentID: "ak-0001"},
+	}
+	if err := ValidateGraph(selfParent); err == nil || !strings.Contains(err.Error(), "self-parent") {
+		t.Fatalf("expected self-parent error, got: %v", err)
+	}
+
+	// Multi-node parent_id cycle rejection (A -> B -> C -> A)
+	parentCycle := []*Task{
+		{ID: "ak-0001", Project: "demo", Title: "A", ParentID: "ak-0003"},
+		{ID: "ak-0002", Project: "demo", Title: "B", ParentID: "ak-0001"},
+		{ID: "ak-0003", Project: "demo", Title: "C", ParentID: "ak-0002"},
+	}
+	if err := ValidateGraph(parentCycle); err == nil || !strings.Contains(err.Error(), "parent hierarchy cycle") {
+		t.Fatalf("expected parent hierarchy cycle error, got: %v", err)
+	}
+
+	// Valid linear parent chain succeeds
+	validChain := []*Task{
+		{ID: "ak-0001", Project: "demo", Title: "Epic"},
+		{ID: "ak-0002", Project: "demo", Title: "Child", ParentID: "ak-0001"},
+		{ID: "ak-0003", Project: "demo", Title: "Grandchild", ParentID: "ak-0002"},
+	}
+	if err := ValidateGraph(validChain); err != nil {
+		t.Fatalf("expected valid parent chain to pass, got: %v", err)
+	}
+}

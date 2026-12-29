@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Cooper-Wallace/agentkit/cli/internal/task"
+	"github.com/Cooper-Wallace/agentkit/cli/internal/vault"
 )
 
 var taskIDTagRe = regexp.MustCompile(`(?i)\[task:\s*(ak-[a-z0-9]+)\]`)
@@ -78,39 +79,62 @@ func GuardTaskFiles(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	workspace := ""
-	if wsList, ok := payload["workspacePaths"].([]any); ok && len(wsList) > 0 {
-		if ws, ok := wsList[0].(string); ok {
-			workspace = strings.TrimSpace(ws)
+	var wsPaths []string
+	if wsList, ok := payload["workspacePaths"].([]any); ok {
+		for _, item := range wsList {
+			if ws, ok := item.(string); ok && strings.TrimSpace(ws) != "" {
+				wsPaths = append(wsPaths, strings.TrimSpace(ws))
+			}
 		}
 	}
 
-	repoCtx := taskFileGuardDetectRepo(workspace)
-	if !repoCtx.IsGitRepo || repoCtx.Project == "" {
+	vaultPath := vault.ResolveVaultPath(os.Getenv("AGENTKIT_VAULT_PATH"))
+	repos := resolveWorkspaceRepos(wsPaths, vaultPath, taskFileGuardDetectRepo)
+	if len(repos) == 0 {
+		// Preserve single-workspace fallback when workspacePaths is omitted.
+		if repoCtx := taskFileGuardDetectRepo(""); repoCtx.IsGitRepo && repoCtx.Project != "" && !isSameOrSubPath(repoCtx.RootDir, vaultPath) {
+			repos = []task.RepoContext{repoCtx}
+		}
+	}
+	if len(repos) == 0 {
 		writeJSONLine(stdout, guardTaskFilesResponse{Decision: "allow"})
 		return 0
 	}
 
-	store := task.NewStore(os.Getenv("AGENTKIT_VAULT_PATH"))
-	tasks, err := store.LoadProject(repoCtx.Project)
-	if err != nil || len(tasks) == 0 {
-		writeJSONLine(stdout, guardTaskFilesResponse{Decision: "allow"})
-		return 0
-	}
-
+	store := task.NewStore(vaultPath)
 	promptText := extractPromptFromArgs(toolArgs)
-	var conflicts []task.FileConflict
+	taskTagMatch := taskIDTagRe.FindStringSubmatch(promptText)
 
-	if m := taskIDTagRe.FindStringSubmatch(promptText); len(m) == 2 {
-		refID := strings.ToLower(m[1])
-		for _, t := range tasks {
-			if t != nil && strings.EqualFold(t.ID, refID) {
-				conflicts = task.CheckFileOverlaps(t.Files, tasks, t.ID)
+	var conflicts []task.FileConflict
+	conflictProject := repos[0].Project
+
+	for _, repoCtx := range repos {
+		tasks, err := store.LoadProject(repoCtx.Project)
+		if err != nil || len(tasks) == 0 {
+			continue
+		}
+
+		if len(taskTagMatch) == 2 {
+			refID := strings.ToLower(taskTagMatch[1])
+			for _, t := range tasks {
+				if t != nil && strings.EqualFold(t.ID, refID) {
+					if found := task.CheckFileOverlaps(t.Files, tasks, t.ID); len(found) > 0 {
+						conflicts = append(conflicts, found...)
+						conflictProject = repoCtx.Project
+					}
+					break
+				}
+			}
+			if len(conflicts) > 0 {
+				break
+			}
+		} else {
+			if found := task.CheckActiveClaimedOverlaps(tasks); len(found) > 0 {
+				conflicts = append(conflicts, found...)
+				conflictProject = repoCtx.Project
 				break
 			}
 		}
-	} else {
-		conflicts = task.CheckActiveClaimedOverlaps(tasks)
 	}
 
 	if len(conflicts) == 0 {
@@ -124,14 +148,14 @@ func GuardTaskFiles(args []string, stdin io.Reader, stdout io.Writer) int {
 	if strict {
 		writeJSONLine(stdout, guardTaskFilesResponse{
 			Decision: "deny",
-			Reason:   fmt.Sprintf("TASK FILE OVERLAP DENIED (%s): %s. Partition disjoint --files slices before dispatching concurrent workers.", repoCtx.Project, summary),
+			Reason:   fmt.Sprintf("TASK FILE OVERLAP DENIED (%s): %s. Partition disjoint --files slices before dispatching concurrent workers.", conflictProject, summary),
 		})
 		return 0
 	}
 
 	writeJSONLine(stdout, guardTaskFilesResponse{
 		Decision: "allow",
-		Reason:   fmt.Sprintf("TASK FILE OVERLAP ADVISORY (%s): %s. Ensure concurrent workers edit strictly disjoint files (set AGENTKIT_TASK_STRICT_FILES=1 to hard-deny).", repoCtx.Project, summary),
+		Reason:   fmt.Sprintf("TASK FILE OVERLAP ADVISORY (%s): %s. Ensure concurrent workers edit strictly disjoint files (set AGENTKIT_TASK_STRICT_FILES=1 to hard-deny).", conflictProject, summary),
 	})
 	return 0
 }

@@ -159,6 +159,13 @@ func loadJSONLFile(path string) ([]*Task, error) {
 // SaveProjectLocked atomically persists tasks to JSONL in deterministic order and refreshes Markdown views.
 // Caller must already hold the project lock.
 func (s *Store) saveProjectLocked(project string, tasks []*Task) error {
+	return s.saveProjectLockedWithMeta(project, tasks, nil)
+}
+
+// saveProjectLockedWithMeta atomically persists tasks to JSONL, optionally updates SyncMeta,
+// and renders fresh Markdown + Index views using the latest SyncMeta.
+// Caller must already hold the project lock.
+func (s *Store) saveProjectLockedWithMeta(project string, tasks []*Task, meta *SyncMeta) error {
 	if err := ValidateProjectName(project); err != nil {
 		return err
 	}
@@ -173,7 +180,11 @@ func (s *Store) saveProjectLocked(project string, tasks []*Task) error {
 		return err
 	}
 
-	meta, _ := s.ReadSyncMeta(project)
+	if meta != nil {
+		_ = s.WriteSyncMeta(*meta)
+	} else {
+		meta, _ = s.ReadSyncMeta(project)
+	}
 	md := RenderProjectMarkdown(project, tasks, meta)
 	if err := writeFileAtomic(s.ProjectMarkdownPath(project), []byte(md)); err != nil {
 		return err

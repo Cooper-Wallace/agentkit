@@ -79,80 +79,79 @@ func TaskSessionSync(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
-	if len(payload.WorkspacePaths) == 0 || strings.TrimSpace(payload.WorkspacePaths[0]) == "" {
-		writeJSONLine(stdout, map[string]any{})
-		return 0
-	}
-	workspace := strings.TrimSpace(payload.WorkspacePaths[0])
 	vaultPath := vault.ResolveVaultPath(os.Getenv("AGENTKIT_VAULT_PATH"))
-
-	// Skip when the active workspace is AgentVault itself.
-	if isSameOrSubPath(workspace, vaultPath) {
-		writeJSONLine(stdout, map[string]any{})
-		return 0
-	}
-
-	repoCtx := taskSyncDetectRepo(workspace)
-	if !repoCtx.IsGitRepo || repoCtx.Project == "" {
-		writeJSONLine(stdout, map[string]any{})
-		return 0
-	}
-	if err := task.ValidateProjectName(repoCtx.Project); err != nil {
+	repos := resolveWorkspaceRepos(payload.WorkspacePaths, vaultPath, taskSyncDetectRepo)
+	if len(repos) == 0 {
 		writeJSONLine(stdout, map[string]any{})
 		return 0
 	}
 
 	store := task.NewStore(vaultPath)
-	tasks, err := store.LoadProject(repoCtx.Project)
-	if err != nil {
-		// Safe degrade: never break SessionStart on unreadable task file.
-		writeJSONLine(stdout, map[string]any{})
-		return 0
-	}
-
 	ttl := parseDurationEnv("AGENTKIT_TASK_SYNC_TTL", task.DefaultSyncTTL)
 	syncMode := strings.ToLower(strings.TrimSpace(os.Getenv("AGENTKIT_TASK_SYNC_MODE")))
-	stale := isSyncStale(store, repoCtx.Project, ttl)
 
-	bgRefreshStarted := false
-	inlineRefreshed := false
+	// Shared bounded deadline across all repos if inline fallback is triggered.
+	inlineCtx, inlineCancel := context.WithTimeout(context.Background(), defaultInlineSyncTimeout)
+	defer inlineCancel()
 
-	if stale && repoCtx.GitHubRepo != "" {
-		runInline := syncMode == "inline"
-		if !runInline {
-			binPath := taskSyncResolveBin()
-			if binPath != "" {
-				if spawnErr := taskSyncSpawnDetach(binPath, vaultPath, repoCtx.Project, repoCtx.GitHubRepo); spawnErr == nil {
-					bgRefreshStarted = true
+	var summaries []string
+	for _, repoCtx := range repos {
+		tasks, err := store.LoadProject(repoCtx.Project)
+		if err != nil {
+			// Safe degrade: never break SessionStart on unreadable task file.
+			continue
+		}
+
+		stale := isSyncStale(store, repoCtx.Project, ttl)
+		bgRefreshStarted := false
+		inlineRefreshed := false
+
+		if stale && repoCtx.GitHubRepo != "" {
+			runInline := syncMode == "inline"
+			if !runInline {
+				binPath := taskSyncResolveBin()
+				if binPath != "" {
+					if spawnErr := taskSyncSpawnDetach(binPath, vaultPath, repoCtx.Project, repoCtx.GitHubRepo); spawnErr == nil {
+						bgRefreshStarted = true
+					} else {
+						runInline = true
+					}
 				} else {
 					runInline = true
 				}
-			} else {
-				runInline = true
 			}
-		}
 
-		if runInline {
-			syncRes, syncErr := task.Sync(context.Background(), store, task.SyncOptions{
-				Project:      repoCtx.Project,
-				Repo:         repoCtx.GitHubRepo,
-				TTL:          ttl,
-				Timeout:      defaultInlineSyncTimeout,
-				NonBlocking:  true,
-				AllowOffline: true,
-				Runner:       taskSyncRunner,
-			})
-			if syncErr == nil && syncRes.Status == "synced" {
-				inlineRefreshed = true
-				if reloaded, lErr := store.LoadProject(repoCtx.Project); lErr == nil {
-					tasks = reloaded
+			if runInline && inlineCtx.Err() == nil {
+				remaining := defaultInlineSyncTimeout
+				if dl, ok := inlineCtx.Deadline(); ok {
+					remaining = time.Until(dl)
+				}
+				if remaining > 0 {
+					syncRes, syncErr := task.Sync(inlineCtx, store, task.SyncOptions{
+						Project:      repoCtx.Project,
+						Repo:         repoCtx.GitHubRepo,
+						TTL:          ttl,
+						Timeout:      remaining,
+						NonBlocking:  true,
+						AllowOffline: true,
+						Runner:       taskSyncRunner,
+					})
+					if syncErr == nil && syncRes.Status == "synced" {
+						inlineRefreshed = true
+						if reloaded, lErr := store.LoadProject(repoCtx.Project); lErr == nil {
+							tasks = reloaded
+						}
+					}
 				}
 			}
 		}
+
+		if line := buildSessionTaskSummary(repoCtx.Project, tasks, bgRefreshStarted, inlineRefreshed); line != "" {
+			summaries = append(summaries, line)
+		}
 	}
 
-	msg := buildSessionTaskSummary(repoCtx.Project, tasks, bgRefreshStarted, inlineRefreshed)
-	if msg == "" {
+	if len(summaries) == 0 {
 		writeJSONLine(stdout, map[string]any{})
 		return 0
 	}
@@ -161,12 +160,47 @@ func TaskSessionSync(args []string, stdin io.Reader, stdout io.Writer) int {
 		InjectSteps: []sessionInjectEntry{
 			{
 				SystemMessage: sessionSystemMessage{
-					SystemMessage: msg,
+					SystemMessage: strings.Join(summaries, "\n"),
 				},
 			},
 		},
 	})
 	return 0
+}
+
+// resolveWorkspaceRepos scans all workspacePaths (skipping AgentVault and non-Git directories)
+// and returns deduplicated Git repositories in order.
+func resolveWorkspaceRepos(workspacePaths []string, vaultPath string, detect func(string) task.RepoContext) []task.RepoContext {
+	candidates := make([]string, 0, len(workspacePaths))
+	for _, raw := range workspacePaths {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			candidates = append(candidates, trimmed)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	seen := make(map[string]bool, len(candidates))
+	var repos []task.RepoContext
+	for _, ws := range candidates {
+		if isSameOrSubPath(ws, vaultPath) {
+			continue
+		}
+		repoCtx := detect(ws)
+		if !repoCtx.IsGitRepo || repoCtx.Project == "" {
+			continue
+		}
+		if err := task.ValidateProjectName(repoCtx.Project); err != nil {
+			continue
+		}
+		if seen[repoCtx.Project] {
+			continue
+		}
+		seen[repoCtx.Project] = true
+		repos = append(repos, repoCtx)
+	}
+	return repos
 }
 
 func isSyncStale(store *task.Store, project string, ttl time.Duration) bool {
