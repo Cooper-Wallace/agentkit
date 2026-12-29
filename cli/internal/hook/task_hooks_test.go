@@ -227,3 +227,81 @@ func TestGuardTaskFilesHook(t *testing.T) {
 		t.Fatalf("expected fallback 5m, got %v", got)
 	}
 }
+
+func TestMultiRootWorkspaceSkipsLeadingAgentVault(t *testing.T) {
+	vaultDir := t.TempDir()
+	t.Setenv("AGENTKIT_VAULT_PATH", vaultDir)
+	t.Setenv("AGENTKIT_TASK_SYNC_MODE", "")
+	t.Setenv("AGENTKIT_TASK_STRICT_FILES", "")
+	t.Setenv("AGENTKIT_TASK_FILE_GUARD", "")
+
+	origSyncDetect := taskSyncDetectRepo
+	origGuardDetect := taskFileGuardDetectRepo
+	origSpawn := taskSyncSpawnDetach
+	origBin := taskSyncResolveBin
+	defer func() {
+		taskSyncDetectRepo = origSyncDetect
+		taskFileGuardDetectRepo = origGuardDetect
+		taskSyncSpawnDetach = origSpawn
+		taskSyncResolveBin = origBin
+	}()
+
+	detectFn := func(dir string) task.RepoContext {
+		switch dir {
+		case "/tmp/agentkit":
+			return task.RepoContext{IsGitRepo: true, RootDir: dir, Project: "agentkit", GitHubRepo: "Cooper-Wallace/agentkit"}
+		case "/tmp/repokit":
+			return task.RepoContext{IsGitRepo: true, RootDir: dir, Project: "repokit", GitHubRepo: "Cooper-Wallace/repokit"}
+		default:
+			return task.RepoContext{IsGitRepo: false}
+		}
+	}
+	taskSyncDetectRepo = detectFn
+	taskFileGuardDetectRepo = detectFn
+	taskSyncResolveBin = func() string { return "/usr/local/bin/agentkit" }
+
+	var spawnedProjects []string
+	taskSyncSpawnDetach = func(bin, vPath, proj, repo string) error {
+		spawnedProjects = append(spawnedProjects, proj)
+		return nil
+	}
+
+	// Seed claimed overlapping tasks in repokit (the 3rd workspace path, after AgentVault and agentkit)
+	store := task.NewStore(vaultDir)
+	r1, _, _ := store.AddTask(&task.Task{Project: "repokit", Title: "R1", Files: []string{"src/a.go"}})
+	r2, _, _ := store.AddTask(&task.Task{Project: "repokit", Title: "R2", Files: []string{"src/*.go"}})
+	_, _, _ = store.ClaimTask("repokit", r1.ID, task.ClaimOptions{ClaimedBy: "w1"})
+	_, _, _ = store.ClaimTask("repokit", r2.ID, task.ClaimOptions{ClaimedBy: "w2"})
+
+	// 1. TaskSessionSync skips AgentVault at index 0 and refreshes both agentkit and repokit
+	syncPayloadBytes, _ := json.Marshal(map[string]any{
+		"workspacePaths": []string{vaultDir, "/tmp/agentkit", "/tmp/repokit"},
+	})
+	var out bytes.Buffer
+	if code := TaskSessionSync(nil, bytes.NewReader(syncPayloadBytes), &out); code != 0 {
+		t.Fatalf("multi-root TaskSessionSync failed: %d", code)
+	}
+	if len(spawnedProjects) != 2 || spawnedProjects[0] != "agentkit" || spawnedProjects[1] != "repokit" {
+		t.Fatalf("expected detached sync for agentkit and repokit (skipping AgentVault), got %v", spawnedProjects)
+	}
+	if !strings.Contains(out.String(), "agentkit:") || !strings.Contains(out.String(), "repokit:") {
+		t.Fatalf("expected multi-repo summary, got: %s", out.String())
+	}
+
+	// 2. GuardTaskFiles skips AgentVault at index 0 and detects overlap in repokit
+	guardPayloadBytes, _ := json.Marshal(map[string]any{
+		"toolCall":       map[string]any{"name": "invoke_subagent", "args": map[string]any{"Prompt": "[complexity: med] work"}},
+		"workspacePaths": []string{vaultDir, "/tmp/agentkit", "/tmp/repokit"},
+	})
+	out.Reset()
+	if code := GuardTaskFiles(nil, bytes.NewReader(guardPayloadBytes), &out); code != 0 {
+		t.Fatalf("multi-root GuardTaskFiles failed: %d", code)
+	}
+	var resp guardTaskFilesResponse
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid guard JSON: %v", err)
+	}
+	if resp.Decision != "allow" || !strings.Contains(resp.Reason, "ADVISORY (repokit)") {
+		t.Fatalf("expected advisory for repokit across multi-root workspace, got %+v", resp)
+	}
+}

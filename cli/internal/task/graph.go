@@ -35,6 +35,9 @@ func ValidateGraph(tasks []*Task) error {
 
 	for _, t := range tasks {
 		if t.ParentID != "" && !IsExternalRef(t.ParentID) {
+			if t.ParentID == t.ID {
+				return fmt.Errorf("self-parent not permitted on task %q", t.ID)
+			}
 			if _, ok := byID[t.ParentID]; !ok {
 				return fmt.Errorf("task %q references unknown parent %q", t.ID, t.ParentID)
 			}
@@ -49,6 +52,26 @@ func ValidateGraph(tasks []*Task) error {
 			if _, ok := byID[dep]; !ok {
 				return fmt.Errorf("task %q references unknown dependency %q", t.ID, dep)
 			}
+		}
+	}
+
+	// Validate acyclicity on local parent_id hierarchy chains.
+	for _, t := range tasks {
+		if t.ParentID == "" || IsExternalRef(t.ParentID) {
+			continue
+		}
+		visited := map[string]bool{t.ID: true}
+		curr := t.ParentID
+		for curr != "" && !IsExternalRef(curr) {
+			if visited[curr] {
+				return fmt.Errorf("parent hierarchy cycle detected involving task %q", t.ID)
+			}
+			visited[curr] = true
+			parentTask, ok := byID[curr]
+			if !ok {
+				break
+			}
+			curr = parentTask.ParentID
 		}
 	}
 

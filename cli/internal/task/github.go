@@ -255,18 +255,18 @@ func Sync(ctx context.Context, store *Store, opts SyncOptions) (SyncResult, erro
 		res.Messages = append(res.Messages, fmt.Sprintf("[dry-run] would import %d, update %d, close %d tasks in %s",
 			res.Imported, res.Updated, res.Closed, opts.Project))
 	} else {
-		if err := store.saveProjectLocked(opts.Project, tasks); err != nil {
-			res.Status = "error"
-			res.Error = err.Error()
-			return res, err
-		}
-		_ = store.WriteSyncMeta(SyncMeta{
+		syncMeta := SyncMeta{
 			Project:    opts.Project,
 			Repo:       opts.Repo,
 			SyncedAt:   now,
 			LastStatus: "synced",
 			IssueCount: len(issues),
-		})
+		}
+		if err := store.saveProjectLockedWithMeta(opts.Project, tasks, &syncMeta); err != nil {
+			res.Status = "error"
+			res.Error = err.Error()
+			return res, err
+		}
 		res.Status = "synced"
 		res.SyncedAt = now.Format(time.RFC3339)
 	}
@@ -507,8 +507,9 @@ func pushProgressComments(ctx context.Context, runner CommandRunner, repo string
 			continue
 		}
 
-		// Check existing comments for our idempotent marker.
-		listEndpoint := fmt.Sprintf("repos/%s/issues/%d/comments", repo, epic.GitHub.Number)
+		// Check existing comments for our idempotent marker (up to 100 comments in one page).
+		listEndpoint := fmt.Sprintf("repos/%s/issues/%d/comments?per_page=100", repo, epic.GitHub.Number)
+		postEndpoint := fmt.Sprintf("repos/%s/issues/%d/comments", repo, epic.GitHub.Number)
 		out, err := runner.Run(ctx, "gh", "api", listEndpoint)
 		if err != nil {
 			return pushed, msgs, fmt.Errorf("failed to list comments on %s#%d: %s", repo, epic.GitHub.Number, sanitizeCommandErr(err, out))
@@ -533,7 +534,7 @@ func pushProgressComments(ctx context.Context, runner CommandRunner, repo string
 			}
 			msgs = append(msgs, fmt.Sprintf("Updated progress comment on %s#%d", repo, epic.GitHub.Number))
 		} else {
-			if pOut, pErr := runner.Run(ctx, "gh", "api", "--method", "POST", listEndpoint, "-f", "body="+commentBody); pErr != nil {
+			if pOut, pErr := runner.Run(ctx, "gh", "api", "--method", "POST", postEndpoint, "-f", "body="+commentBody); pErr != nil {
 				return pushed, msgs, fmt.Errorf("failed to create progress comment on %s#%d: %s", repo, epic.GitHub.Number, sanitizeCommandErr(pErr, pOut))
 			}
 			msgs = append(msgs, fmt.Sprintf("Posted progress comment on %s#%d", repo, epic.GitHub.Number))
