@@ -19,6 +19,35 @@ func TestLoadEmbeddedCatalogs(t *testing.T) {
 	if len(flatPerms) == 0 {
 		t.Errorf("expected flattened permissions, got empty")
 	}
+	allowSet := make(map[string]bool, len(flatPerms))
+	for _, p := range flatPerms {
+		allowSet[p] = true
+	}
+	for _, wantAllow := range []string{
+		"command(gh)",
+		"command(regex:gh (pr|issue|run|release|api|repo|search|project|auth|status) .*)",
+		"command(git push)",
+		"command(jq)",
+	} {
+		if !allowSet[wantAllow] {
+			t.Errorf("expected %q in embedded standard allow permissions", wantAllow)
+		}
+	}
+	denyPerms := GetFlatStandardDenyPermissions(permCat, "/mock/home")
+	denySet := make(map[string]bool, len(denyPerms))
+	for _, p := range denyPerms {
+		denySet[p] = true
+	}
+	for _, wantDeny := range []string{
+		"command(gh pr merge)",
+		"command(regex:gh pr merge .*)",
+		"command(gh repo delete)",
+		"command(regex:gh repo delete .*)",
+	} {
+		if !denySet[wantDeny] {
+			t.Errorf("expected %q in embedded standard deny permissions", wantDeny)
+		}
+	}
 
 	// MCP
 	mcpCat, err := LoadEmbeddedMCP()
@@ -241,5 +270,45 @@ func TestCatalogErrorHandling(t *testing.T) {
 	// Flatten nil
 	if res := GetFlatStandardPermissions(nil, ""); res != nil {
 		t.Errorf("expected nil for nil catalog, got %v", res)
+	}
+	if res := GetFlatStandardDenyPermissions(nil, ""); res != nil {
+		t.Errorf("expected nil deny perms for nil catalog, got %v", res)
+	}
+	if res := GetFlatStandardAskPermissions(nil, ""); res != nil {
+		t.Errorf("expected nil ask perms for nil catalog, got %v", res)
+	}
+
+	// Guarded failures: invalid regex rules in permissions catalog
+	invalidRegexCases := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "broken regex syntax in category",
+			body: `{"categories":{"gh":{"commands":["regex:gh ([unclosed"]}}}`,
+		},
+		{
+			name: "space inside regex group breaks token-level compilation",
+			body: `{"categories":{"gh":{"commands":["regex:gh( .*)?"]}}}`,
+		},
+		{
+			name: "empty regex pattern in deny",
+			body: `{"categories":{},"deny":["command(regex:   )"]}`,
+		},
+		{
+			name: "invalid regex in ask",
+			body: `{"categories":{},"ask":["command(regex:git [bad)"]}`,
+		},
+	}
+	for _, tc := range invalidRegexCases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(tempDir, tc.name+".json")
+			if err := os.WriteFile(p, []byte(tc.body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadPermissionsFile(p); err == nil {
+				t.Errorf("expected guarded failure for %s, got nil", tc.name)
+			}
+		})
 	}
 }

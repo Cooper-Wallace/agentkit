@@ -194,27 +194,45 @@ func ReadConfig(path string) (map[string]interface{}, bool, error) {
 	return cfg, true, nil
 }
 
-// ExtractGlobalAllowSet returns a set of permission strings from
-// userSettings.globalPermissionGrants.allow.
-func ExtractGlobalAllowSet(cfg map[string]interface{}) map[string]bool {
-	allowSet := make(map[string]bool)
+// ExtractGlobalGrantSet returns a set of permission strings from
+// userSettings.globalPermissionGrants.<listKey> (e.g. "allow", "deny", "ask").
+func ExtractGlobalGrantSet(cfg map[string]interface{}, listKey string) map[string]bool {
+	grantSet := make(map[string]bool)
 	if cfg == nil {
-		return allowSet
+		return grantSet
 	}
 	us, ok := cfg["userSettings"].(map[string]interface{})
 	if !ok {
-		return allowSet
+		return grantSet
 	}
 	grants, ok := us["globalPermissionGrants"].(map[string]interface{})
 	if !ok {
-		return allowSet
+		return grantSet
 	}
-	for _, s := range extractStringSlice(grants["allow"]) {
+	for _, s := range extractStringSlice(grants[listKey]) {
 		if s != "" {
-			allowSet[s] = true
+			grantSet[s] = true
 		}
 	}
-	return allowSet
+	return grantSet
+}
+
+// ExtractGlobalAllowSet returns a set of permission strings from
+// userSettings.globalPermissionGrants.allow.
+func ExtractGlobalAllowSet(cfg map[string]interface{}) map[string]bool {
+	return ExtractGlobalGrantSet(cfg, "allow")
+}
+
+// ExtractGlobalDenySet returns a set of permission strings from
+// userSettings.globalPermissionGrants.deny.
+func ExtractGlobalDenySet(cfg map[string]interface{}) map[string]bool {
+	return ExtractGlobalGrantSet(cfg, "deny")
+}
+
+// ExtractGlobalAskSet returns a set of permission strings from
+// userSettings.globalPermissionGrants.ask.
+func ExtractGlobalAskSet(cfg map[string]interface{}) map[string]bool {
+	return ExtractGlobalGrantSet(cfg, "ask")
 }
 
 func extractStringSlice(raw interface{}) []string {
@@ -299,9 +317,40 @@ func TerminalSandboxEnabled(cfg map[string]interface{}) (bool, bool) {
 
 // MergeGovernanceOptions controls non-destructive merging into Antigravity App config.json.
 type MergeGovernanceOptions struct {
-	Permissions   []string
-	EnablePlugins []string
-	ApplyDefaults bool
+	Permissions     []string
+	DenyPermissions []string
+	AskPermissions  []string
+	EnablePlugins   []string
+	ApplyDefaults   bool
+}
+
+func mergeGrantList(grants map[string]interface{}, key string, toAdd []string) ([]string, bool) {
+	if len(toAdd) == 0 {
+		return nil, false
+	}
+	currentSet := make(map[string]bool)
+	var merged []string
+	for _, s := range extractStringSlice(grants[key]) {
+		if !currentSet[s] {
+			currentSet[s] = true
+			merged = append(merged, s)
+		}
+	}
+	var added []string
+	changed := false
+	for _, perm := range toAdd {
+		if perm == "" {
+			continue
+		}
+		if !currentSet[perm] {
+			currentSet[perm] = true
+			merged = append(merged, perm)
+			added = append(added, perm)
+			changed = true
+		}
+	}
+	grants[key] = merged
+	return added, changed
 }
 
 // MergeGovernance idempotently merges permissions, safe default settings, and plugin
@@ -341,7 +390,7 @@ func MergeGovernance(cfg map[string]interface{}, opts MergeGovernanceOptions) ([
 	}
 
 	var addedPerms []string
-	if len(opts.Permissions) > 0 {
+	if len(opts.Permissions) > 0 || len(opts.DenyPermissions) > 0 || len(opts.AskPermissions) > 0 {
 		grants, ok := us["globalPermissionGrants"].(map[string]interface{})
 		if !ok {
 			grants = make(map[string]interface{})
@@ -349,27 +398,16 @@ func MergeGovernance(cfg map[string]interface{}, opts MergeGovernanceOptions) ([
 			modified = true
 		}
 
-		currentAllowSet := make(map[string]bool)
-		var mergedAllow []string
-		for _, s := range extractStringSlice(grants["allow"]) {
-			if !currentAllowSet[s] {
-				currentAllowSet[s] = true
-				mergedAllow = append(mergedAllow, s)
-			}
+		if added, ch := mergeGrantList(grants, "allow", opts.Permissions); ch {
+			addedPerms = added
+			modified = true
 		}
-
-		for _, perm := range opts.Permissions {
-			if perm == "" {
-				continue
-			}
-			if !currentAllowSet[perm] {
-				currentAllowSet[perm] = true
-				mergedAllow = append(mergedAllow, perm)
-				addedPerms = append(addedPerms, perm)
-				modified = true
-			}
+		if _, ch := mergeGrantList(grants, "deny", opts.DenyPermissions); ch {
+			modified = true
 		}
-		grants["allow"] = mergedAllow
+		if _, ch := mergeGrantList(grants, "ask", opts.AskPermissions); ch {
+			modified = true
+		}
 	}
 
 	if len(opts.EnablePlugins) > 0 {

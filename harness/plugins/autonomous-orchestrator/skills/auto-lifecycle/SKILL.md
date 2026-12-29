@@ -92,23 +92,17 @@ flowchart LR
    > [!IMPORTANT]
    > **PR_BODY Audit Trail Requirement**:
    > The **Subagent Decomposition & Incremental Commit Trail** (`git log main..HEAD --oneline`) AND the **Phase 3 Adversarial Review Summary** MUST be embedded directly into the PR description (`PR_BODY`) when creating or updating the PR. Because repositories follow the Squash and Merge model (`PR_BODY` becomes the squash commit body on `main`), this guarantees that the full engineering audit trail is permanently preserved in git history.
+   Write the PR description to a scratch file (`<brain>/<conversation-id>/scratch/pr_body.md`) via `write_file` (after running `git log main..HEAD --oneline` separately) and pass `--body-file` so `gh pr create` stays prefix-matchable without `$(...)` command substitution:
    ```bash
-   gh pr create --title "feat(scope): concise description" \
-                --body "### Summary
-<high-level summary>
-
-### Subagent Incremental Commit Trail
-$(git log main..HEAD --oneline)
-
-### Phase 3 Adversarial Review Audit
-<adversarial review summary, AC-* coverage status, and edge case verification>
-
-### Verification
-<automated test verification details>
-
-### Known Gaps
-<any unverified scope, deferred checks, or None>"
+   gh pr create --title "feat(scope): concise description" --body-file <scratch>/pr_body.md
    gh pr checks
    ```
-   Post any subsequent adversarial review adjustments to the PR using `gh pr comment` or by updating the PR description.
+   The PR body file must include:
+   - `### Summary`: High-level summary of changes
+   - `### Subagent Incremental Commit Trail`: Literal commit lines from `git log main..HEAD --oneline`
+   - `### Phase 3 Adversarial Review Audit`: Adversarial review summary, `AC-*` coverage status, and edge case verification
+   - `### Verification`: Automated test verification details
+   - `### Known Gaps`: Any unverified scope, deferred checks, or `None`
+
+   Post any subsequent adversarial review adjustments to the PR using `gh pr comment` or `gh pr edit <num> --body-file <scratch>/pr_body.md`.
 6. **Human-Only Trunk Promotion Gate**: Autonomous agents MUST NEVER execute `gh pr merge`, enable GitHub auto-merge, or automate trunk merging. Phase 4 concludes by presenting the PR URL and verification report to the user for human review and manual squash merge via the GitHub web UI once all quality gates pass.

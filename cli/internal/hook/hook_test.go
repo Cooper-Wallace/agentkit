@@ -550,6 +550,9 @@ func TestFilterAndWrap(t *testing.T) {
 			"git push origin feat/test --force",
 			"git merge master",
 			"git checkout main && git merge feat/x",
+			"gh pr merge 42 --squash",
+			"gh pr merge --auto 42",
+			"gh repo delete Cooper-Wallace/demo --yes",
 		}
 		for _, cmd := range denyCases {
 			var out bytes.Buffer
@@ -615,6 +618,8 @@ func TestFilterAndWrap(t *testing.T) {
 			{"git commit", `{"toolCall":{"name":"run_command","args":{"CommandLine":"git commit -m 'test'"}}}`},
 			{"git checkout", `{"toolCall":{"name":"run_command","args":{"CommandLine":"git checkout -b feat/diff"}}}`},
 			{"git status", `{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}`},
+			{"gh pr checks untouched", `{"toolCall":{"name":"run_command","args":{"CommandLine":"gh pr checks 36 --watch"}}}`},
+			{"gh run list untouched", `{"toolCall":{"name":"run_command","args":{"CommandLine":"gh run list --repo Cooper-Wallace/agentkit --limit 5"}}}`},
 		}
 		for _, tc := range skipPayloads {
 			t.Run(tc.name, func(t *testing.T) {

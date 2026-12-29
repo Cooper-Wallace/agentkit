@@ -45,21 +45,23 @@ type ApplyOptions struct {
 
 // ApplyResult contains summary of changes made by Apply.
 type ApplyResult struct {
-	Harness             string   `json:"harness"`
-	DataDir             string   `json:"data_dir,omitempty"`
-	SettingsPath        string   `json:"settings_path,omitempty"`
-	AppConfigPath       string   `json:"app_config_path,omitempty"`
-	BackupPath          string   `json:"backup_path,omitempty"`
-	AppBackupPath       string   `json:"app_backup_path,omitempty"`
-	MCPBackupPath       string   `json:"mcp_backup_path,omitempty"`
-	AddedPermissions    []string `json:"added_permissions,omitempty"`
-	AppAddedPermissions []string `json:"app_added_permissions,omitempty"`
-	AddedMCPServers     []string `json:"added_mcp_servers,omitempty"`
-	RenderedAgents      []string `json:"rendered_agents,omitempty"`
-	ConfiguredProfile   string   `json:"configured_profile"`
-	DryRun              bool     `json:"dry_run"`
-	Success             bool     `json:"success"`
-	Messages            []string `json:"messages"`
+	Harness                 string   `json:"harness"`
+	DataDir                 string   `json:"data_dir,omitempty"`
+	SettingsPath            string   `json:"settings_path,omitempty"`
+	AppConfigPath           string   `json:"app_config_path,omitempty"`
+	BackupPath              string   `json:"backup_path,omitempty"`
+	AppBackupPath           string   `json:"app_backup_path,omitempty"`
+	MCPBackupPath           string   `json:"mcp_backup_path,omitempty"`
+	AddedPermissions        []string `json:"added_permissions,omitempty"`
+	AddedDenyPermissions    []string `json:"added_deny_permissions,omitempty"`
+	AppAddedPermissions     []string `json:"app_added_permissions,omitempty"`
+	AppAddedDenyPermissions []string `json:"app_added_deny_permissions,omitempty"`
+	AddedMCPServers         []string `json:"added_mcp_servers,omitempty"`
+	RenderedAgents          []string `json:"rendered_agents,omitempty"`
+	ConfiguredProfile       string   `json:"configured_profile"`
+	DryRun                  bool     `json:"dry_run"`
+	Success                 bool     `json:"success"`
+	Messages                []string `json:"messages"`
 }
 
 var varPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}`)
@@ -210,6 +212,8 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		return nil, fmt.Errorf("load permissions catalog: %w", err)
 	}
 	standardPermissions := catalog.GetFlatStandardPermissions(permCat, homeDir)
+	standardDenyPermissions := catalog.GetFlatStandardDenyPermissions(permCat, homeDir)
+	standardAskPermissions := catalog.GetFlatStandardAskPermissions(permCat, homeDir)
 	standardWorkspaces := appconfig.StandardWorkspaces(homeDir)
 
 	allStandardPermissions := make([]string, 0, len(standardPermissions)+len(standardWorkspaces)*2)
@@ -329,6 +333,47 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		existingSettings["trustedWorkspaces"] = dedupedWS
 		permMap["allow"] = mergedAllow
 
+		if len(standardDenyPermissions) > 0 {
+			existingDeny := make(map[string]bool)
+			var mergedDeny []string
+			if curDeny, ok := permMap["deny"].([]interface{}); ok {
+				for _, item := range curDeny {
+					if s, ok := item.(string); ok && s != "" && !existingDeny[s] {
+						existingDeny[s] = true
+						mergedDeny = append(mergedDeny, s)
+					}
+				}
+			}
+			for _, p := range standardDenyPermissions {
+				if !existingDeny[p] {
+					mergedDeny = append(mergedDeny, p)
+					res.AddedDenyPermissions = append(res.AddedDenyPermissions, p)
+					existingDeny[p] = true
+				}
+			}
+			permMap["deny"] = mergedDeny
+		}
+
+		if len(standardAskPermissions) > 0 {
+			existingAsk := make(map[string]bool)
+			var mergedAsk []string
+			if curAsk, ok := permMap["ask"].([]interface{}); ok {
+				for _, item := range curAsk {
+					if s, ok := item.(string); ok && s != "" && !existingAsk[s] {
+						existingAsk[s] = true
+						mergedAsk = append(mergedAsk, s)
+					}
+				}
+			}
+			for _, p := range standardAskPermissions {
+				if !existingAsk[p] {
+					mergedAsk = append(mergedAsk, p)
+					existingAsk[p] = true
+				}
+			}
+			permMap["ask"] = mergedAsk
+		}
+
 		// Profile recording in settings
 		existingSettings["orchestrationProfile"] = modelProfile
 		existingSettings["orchestration"] = map[string]interface{}{
@@ -379,12 +424,20 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 			enablePlugins = appconfig.StandardPlugins
 		}
 
+		beforeAppDeny := appconfig.ExtractGlobalDenySet(appCfg)
 		addedAppPerms, _ := appconfig.MergeGovernance(appCfg, appconfig.MergeGovernanceOptions{
-			Permissions:   allStandardPermissions,
-			EnablePlugins: enablePlugins,
-			ApplyDefaults: true,
+			Permissions:     allStandardPermissions,
+			DenyPermissions: standardDenyPermissions,
+			AskPermissions:  standardAskPermissions,
+			EnablePlugins:   enablePlugins,
+			ApplyDefaults:   true,
 		})
 		res.AppAddedPermissions = addedAppPerms
+		for _, p := range standardDenyPermissions {
+			if !beforeAppDeny[p] {
+				res.AppAddedDenyPermissions = append(res.AppAddedDenyPermissions, p)
+			}
+		}
 
 		if !opts.DryRun {
 			backupPath, err := appconfig.WriteConfig(appConfigPath, appCfg, appExists, !opts.NoBackup)

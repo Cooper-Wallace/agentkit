@@ -79,9 +79,11 @@ func TestMergeGovernanceNonDestructive(t *testing.T) {
 	}
 
 	added, modified := MergeGovernance(cfg, MergeGovernanceOptions{
-		Permissions:   []string{"command(git status)", "command(agentkit hook headroom-wrap)", "read_file(/home/dev/Documents/AgentVault)"},
-		EnablePlugins: StandardPlugins,
-		ApplyDefaults: true,
+		Permissions:     []string{"command(git status)", "command(agentkit hook headroom-wrap)", "read_file(/home/dev/Documents/AgentVault)"},
+		DenyPermissions: []string{"command(gh pr merge)", "command(gh repo delete)"},
+		AskPermissions:  []string{"command(terraform apply)"},
+		EnablePlugins:   StandardPlugins,
+		ApplyDefaults:   true,
 	})
 	if !modified {
 		t.Errorf("expected modified=true on first merge")
@@ -92,9 +94,11 @@ func TestMergeGovernanceNonDestructive(t *testing.T) {
 
 	// Verify idempotence on second merge
 	added2, modified2 := MergeGovernance(cfg, MergeGovernanceOptions{
-		Permissions:   []string{"command(git status)", "command(agentkit hook headroom-wrap)", "read_file(/home/dev/Documents/AgentVault)"},
-		EnablePlugins: StandardPlugins,
-		ApplyDefaults: true,
+		Permissions:     []string{"command(git status)", "command(agentkit hook headroom-wrap)", "read_file(/home/dev/Documents/AgentVault)"},
+		DenyPermissions: []string{"command(gh pr merge)", "command(gh repo delete)"},
+		AskPermissions:  []string{"command(terraform apply)"},
+		EnablePlugins:   StandardPlugins,
+		ApplyDefaults:   true,
 	})
 	if modified2 || len(added2) != 0 {
 		t.Errorf("expected idempotent second merge, got modified=%v added=%v", modified2, added2)
@@ -124,15 +128,7 @@ func TestMergeGovernanceNonDestructive(t *testing.T) {
 		t.Errorf("existing nonWorkspaceFileAccessPolicy should be preserved, got %v", us["nonWorkspaceFileAccessPolicy"])
 	}
 
-	grants := us["globalPermissionGrants"].(map[string]interface{})
-	if denyList, ok := grants["deny"].([]interface{}); !ok || len(denyList) != 1 || denyList[0] != "command(sudo)" {
-		t.Errorf("existing deny grants were not preserved: %v", grants["deny"])
-	}
-	if askList, ok := grants["ask"].([]interface{}); !ok || len(askList) != 1 || askList[0] != "command(docker push)" {
-		t.Errorf("existing ask grants were not preserved: %v", grants["ask"])
-	}
-
-	// Verify round-trip allow set includes both custom and standard grants
+	// Verify round-trip allow, deny, and ask sets include both custom and standard grants
 	encoded, _ := json.Marshal(cfg)
 	var roundTrip map[string]interface{}
 	_ = json.Unmarshal(encoded, &roundTrip)
@@ -142,12 +138,24 @@ func TestMergeGovernanceNonDestructive(t *testing.T) {
 			t.Errorf("expected %q in allow set", expected)
 		}
 	}
+	denySet := ExtractGlobalDenySet(roundTrip)
+	for _, expected := range []string{"command(sudo)", "command(gh pr merge)", "command(gh repo delete)"} {
+		if !denySet[expected] {
+			t.Errorf("expected %q in deny set", expected)
+		}
+	}
+	askSet := ExtractGlobalAskSet(roundTrip)
+	for _, expected := range []string{"command(docker push)", "command(terraform apply)"} {
+		if !askSet[expected] {
+			t.Errorf("expected %q in ask set", expected)
+		}
+	}
 }
 
 func TestHasFileGrant(t *testing.T) {
 	home := "/home/dev"
 	allow := map[string]bool{
-		"read_file(~/Documents/AgentVault)": true,
+		"read_file(~/Documents/AgentVault)":       true,
 		"write_file(/home/dev/Projects/agentkit)": true,
 	}
 

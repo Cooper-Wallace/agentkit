@@ -57,14 +57,15 @@ A complete, standard `settings.json` has the following structure:
 
 ## 2. Permission String Syntax
 
-Antigravity CLI supports exact and binary-level command matching:
+Antigravity CLI and App evaluate rules in strict precedence order: **`Deny > Ask > Allow`**.
 
-- **Binary Match**: `command(ls)`
-  Pre-approves any execution of `ls`, regardless of arguments (e.g., `ls -la`, `ls /tmp`).
-- **Compound / Subcommand Match**: `command(git status)`
-  Pre-approves specific invocations or subcommands while leaving other subcommands gated.
-- **Full Shell String**: `command(python3 -m unittest discover tests)`
-  Pre-approves exact chained test invocations.
+- **Binary / Prefix Match**: `command(ls)` or `command(git status)`
+  Pre-approves exact word/token prefixes on POSIX shells (e.g., `command(gh)` matches clean `gh pr checks 36`).
+- **Regular Expression Match**: `command(regex:<pattern>)`
+  Evaluates whitespace-separated tokens as anchored regexes (`^(?:token)$`) on POSIX shells, or matches the full line on exact-match fallback / Windows shells (e.g., `command(regex:gh (pr|issue|run|release|api|repo|search|project|auth|status) .*)`). Avoid spaces inside regex parentheses so both token-level and full-line compilation succeed.
+- **Global Namespace Wildcard**: `command(*)` matches all commands. Inline argument globs (e.g., `command(agentkit task *)`) match a literal `*` rather than wildcarding arguments.
+- **Exact-Match Triggers**: Constructs such as `2>&1`, `$(...)`, backticks, `${var%%...}`, and `for`/`if` shell scripts disable prefix matching and fall back to exact-match or **Ask** (even in **Auto** mode).
+- **Deny Guardrails**: `permissions.deny` (CLI) and `userSettings.globalPermissionGrants.deny` (App) override matching `allow` rules (for example, blocking `command(gh pr merge)` and `command(gh repo delete)` while allowing general `gh` workflows).
 
 ---
 

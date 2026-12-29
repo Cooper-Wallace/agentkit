@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -20,6 +21,8 @@ type PermissionsCatalog struct {
 	MCPTools    map[string]PermissionGroup    `json:"mcp_tools,omitempty"`
 	Tools       map[string]PermissionGroup    `json:"tools,omitempty"`
 	FileAccess  map[string]PermissionGroup    `json:"file_access,omitempty"`
+	Deny        []string                      `json:"deny,omitempty"`
+	Ask         []string                      `json:"ask,omitempty"`
 }
 
 // PermissionCategory groups command definitions.
@@ -52,9 +55,9 @@ func (p *PermissionGroup) UnmarshalJSON(data []byte) error {
 
 // MCPCatalog represents standard mcp.json configuration.
 type MCPCatalog struct {
-	Schema       string                    `json:"$schema,omitempty"`
-	Version      string                    `json:"version,omitempty"`
-	Description  string                    `json:"description,omitempty"`
+	Schema       string                     `json:"$schema,omitempty"`
+	Version      string                     `json:"version,omitempty"`
+	Description  string                     `json:"description,omitempty"`
 	MCPServers   map[string]MCPServerConfig `json:"mcpServers"`
 	Requirements map[string]MCPRequirement  `json:"_requirements,omitempty"`
 }
@@ -179,7 +182,56 @@ func parsePermissions(data []byte) (*PermissionsCatalog, error) {
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, fmt.Errorf("unmarshal permissions catalog: %w", err)
 	}
+	if err := validatePermissionsCatalog(&cat); err != nil {
+		return nil, err
+	}
 	return &cat, nil
+}
+
+func validatePermissionsCatalog(cat *PermissionsCatalog) error {
+	if cat == nil {
+		return nil
+	}
+	for catName, c := range cat.Categories {
+		for _, cmd := range c.Commands {
+			if err := validateCommandRegexRule(fmt.Sprintf("command(%s)", cmd)); err != nil {
+				return fmt.Errorf("invalid regex in category %q command %q: %w", catName, cmd, err)
+			}
+		}
+	}
+	for _, rule := range cat.Deny {
+		if err := validateCommandRegexRule(rule); err != nil {
+			return fmt.Errorf("invalid regex in deny rule %q: %w", rule, err)
+		}
+	}
+	for _, rule := range cat.Ask {
+		if err := validateCommandRegexRule(rule); err != nil {
+			return fmt.Errorf("invalid regex in ask rule %q: %w", rule, err)
+		}
+	}
+	return nil
+}
+
+// validateCommandRegexRule validates command(regex:<pattern>) rules for both full-line
+// and per-whitespace-token regex compilation (matching Antigravity's evaluation modes).
+func validateCommandRegexRule(rule string) error {
+	const prefix = "command(regex:"
+	if !strings.HasPrefix(rule, prefix) || !strings.HasSuffix(rule, ")") {
+		return nil
+	}
+	pattern := strings.TrimSuffix(strings.TrimPrefix(rule, prefix), ")")
+	if strings.TrimSpace(pattern) == "" {
+		return fmt.Errorf("empty regex pattern")
+	}
+	if _, err := regexp.Compile(pattern); err != nil {
+		return fmt.Errorf("compile full pattern %q: %w", pattern, err)
+	}
+	for _, tok := range strings.Fields(pattern) {
+		if _, err := regexp.Compile("^(?:" + tok + ")$"); err != nil {
+			return fmt.Errorf("compile token %q (avoid spaces inside regex groups): %w", tok, err)
+		}
+	}
+	return nil
 }
 
 // LoadEmbeddedMCP loads MCP config from embedded config.
@@ -460,6 +512,46 @@ func GetFlatStandardPermissions(catalog *PermissionsCatalog, homeDir string) []s
 	}
 
 	return permissions
+}
+
+func resolveAndDedupeRules(rules []string, homeDir string) []string {
+	if len(rules) == 0 {
+		return nil
+	}
+	if homeDir == "" {
+		h, err := os.UserHomeDir()
+		if err == nil {
+			homeDir = h
+		}
+	}
+	var out []string
+	seen := make(map[string]bool, len(rules))
+	for _, rule := range rules {
+		resolved := strings.ReplaceAll(rule, "${HOME}", homeDir)
+		resolved = strings.ReplaceAll(resolved, "$HOME", homeDir)
+		if resolved == "" || seen[resolved] {
+			continue
+		}
+		seen[resolved] = true
+		out = append(out, resolved)
+	}
+	return out
+}
+
+// GetFlatStandardDenyPermissions returns the resolved, deduplicated deny rules from the catalog.
+func GetFlatStandardDenyPermissions(catalog *PermissionsCatalog, homeDir string) []string {
+	if catalog == nil {
+		return nil
+	}
+	return resolveAndDedupeRules(catalog.Deny, homeDir)
+}
+
+// GetFlatStandardAskPermissions returns the resolved, deduplicated ask rules from the catalog.
+func GetFlatStandardAskPermissions(catalog *PermissionsCatalog, homeDir string) []string {
+	if catalog == nil {
+		return nil
+	}
+	return resolveAndDedupeRules(catalog.Ask, homeDir)
 }
 
 // Ensure fs.ErrNotExist is referenced if needed

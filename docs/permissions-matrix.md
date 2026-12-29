@@ -22,8 +22,8 @@ This document outlines the security classification, categories, and safety ratio
 ## 2. Pre-Approved Categories
 
 ### A. Core Inspection (`core_inspection`)
-- **Commands**: `which`, `cat`, `head`, `tail`, `grep`, `ls`, `pwd`, `echo`, `diff`, `wc`, `find`, `file`, `tree`, `fastfetch`
-- **Rationale**: These tools read files or display system metadata without modifying repository code or system state. Pre-approving them prevents constant approval fatigue during routine codebase exploration.
+- **Commands**: `which`, `cat`, `head`, `tail`, `grep`, `ls`, `pwd`, `echo`, `diff`, `wc`, `find`, `file`, `tree`, `fastfetch`, `jq`, `base64`, `sed`, `awk`, `sort`, `uniq`, `tr`
+- **Rationale**: These tools read files, inspect structured outputs, or filter command streams without modifying repository code or system state. Pre-approving them prevents approval fatigue during routine exploration and clean pipeline inspection (e.g., `gh api ... | jq ...`).
 
 ### B. Safe File Operations (`safe_file_operations`)
 - **Commands**: `mkdir`, `touch`, `cp`, `mv`, `chmod`, `ln`
@@ -31,13 +31,15 @@ This document outlines the security classification, categories, and safety ratio
 - **Safety Gate**: Recursive deletion (`rm -rf`) is **deliberately excluded**. Any attempt to delete files or directories must be explicitly confirmed by the user.
 
 ### C. Git Hygiene (`git_hygiene`)
-- **Commands**: `git status`, `git diff`, `git log`, `git show`, `git branch`, `git checkout`, `git switch`, `git fetch`, `git pull`, `git add`, `git commit`, `git remote`, `git config`, `git init`, `git stash`, `git rebase`, `git worktree`, `git rev-parse`, `git ls-files`
-- **Rationale**: Enables frictionless git hygiene, branch creation, atomic commits, repository checks, and subagent worktree isolation.
-- **Safety Gate**: Destructive git commands such as `git push --force` and `git reset --hard` are omitted from pre-approval.
+- **Commands**: `git status`, `git diff`, `git log`, `git show`, `git branch`, `git checkout`, `git switch`, `git fetch`, `git pull`, `git push`, `git add`, `git commit`, `git remote`, `git config`, `git init`, `git stash`, `git rebase`, `git worktree`, `git rev-parse`, `git ls-files`
+- **Rationale**: Enables frictionless git hygiene, branch creation, atomic commits, feature-branch pushes (and `AgentVault` sync pushes), repository checks, and subagent worktree isolation.
+- **Safety Gate**: Remote branch protection rulesets enforced by `repokit` and `PreToolUse` hooks (`guard-git-operations.sh`, `filter-and-wrap`) block direct pushes to `main`/`master` on governed code repositories and force pushes (`--force` / `-f`).
 
-### D. GitHub Governance (`github_governance`)
-- **Commands**: `gh`, `gh pr`, `gh issue`, `gh repo`, `gh auth`, `repokit`, `gh-standardise`, `gh-standardize`
-- **Rationale**: Allows seamless coordination with Layer 3 repository governance (`repokit`), GitHub PR workflows, checking PR status (`gh pr checks`), and automating merge governance.
+### D. GitHub Governance (`github_governance`) & Deny Guardrails (`deny`)
+- **Allow Rules**: `command(gh)`, `command(regex:gh (pr|issue|run|release|api|repo|search|project|auth|status) .*)`, `command(repokit)`, `command(gh-standardise)`, `command(gh-standardize)`
+- **Deny Guardrails (`Deny > Ask > Allow`)**: `command(gh pr merge)`, `command(regex:gh pr merge .*)`, `command(gh repo delete)`, `command(regex:gh repo delete .*)`
+- **Rationale**: Covering `gh` via prefix + scoped `regex:` rules eliminates per-variant approval prompts across PR, issue, Actions (`gh run`), release, API, search, and project commands across POSIX and Windows shells, while explicit `deny` rules mechanically enforce human-only trunk promotion and prevent repository deletion.
+- **Command-Shape Discipline**: File-descriptor redirects (`2>&1`), command substitutions (`$(...)`), parameter expansions (`${var%%...}`), and shell loops (`for`/`if`) disable Antigravity prefix matching and fall back to exact-match or **Ask** even under **Auto** mode. Keep `gh` invocations standalone and use `--body-file` for multi-line PR bodies.
 
 ### E. Developer Test Runners & Runtimes (`test_runners_and_runtimes`)
 - **Commands**: `python3 -m unittest discover tests`, `python3 -m unittest discover`, `pytest`, `python3`, `python`, `node`, `npm test`, `npm run`, `pnpm`, `yarn`, `mvn test`, `cargo test`, `go test`

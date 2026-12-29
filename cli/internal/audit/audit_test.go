@@ -83,8 +83,8 @@ func TestAuditCompliant(t *testing.T) {
 		t.Fatalf("Audit Run failed: %v", err)
 	}
 
-	if res.TotalChecks != 14 {
-		t.Errorf("expected 14 checks, got %d", res.TotalChecks)
+	if res.TotalChecks != 15 {
+		t.Errorf("expected 15 checks, got %d", res.TotalChecks)
 	}
 	if !res.Compliant {
 		t.Errorf("expected Compliant true, got %d/%d passed", res.PassedChecks, res.TotalChecks)
@@ -121,8 +121,8 @@ func TestAuditNonCompliant(t *testing.T) {
 		t.Fatalf("Audit Run failed: %v", err)
 	}
 
-	if res.TotalChecks != 14 {
-		t.Errorf("expected 14 checks, got %d", res.TotalChecks)
+	if res.TotalChecks != 15 {
+		t.Errorf("expected 15 checks, got %d", res.TotalChecks)
 	}
 	if res.Compliant {
 		t.Errorf("expected Compliant false for empty environment")
@@ -142,7 +142,7 @@ func TestAuditNonCompliant(t *testing.T) {
 	if err := json.Unmarshal(data, &roundTrip); err != nil {
 		t.Fatalf("unmarshal audit json failed: %v", err)
 	}
-	if roundTrip.TotalChecks != 14 {
+	if roundTrip.TotalChecks != 15 {
 		t.Errorf("round trip total checks mismatch: %d", roundTrip.TotalChecks)
 	}
 }
@@ -197,7 +197,7 @@ func TestAuditProjectDirectives(t *testing.T) {
 	origPath, baseOpts := setupStandardEnvironment(t)
 	defer os.Setenv("PATH", origPath)
 
-	// 1. Happy path: concise AGENTS.md (<= 80 lines) -> 15 checks, compliant
+	// 1. Happy path: concise AGENTS.md (<= 80 lines) -> 16 checks, compliant
 	happyDir := filepath.Join(t.TempDir(), "happy-proj")
 	if err := os.MkdirAll(happyDir, 0755); err != nil {
 		t.Fatalf("mkdir happyDir failed: %v", err)
@@ -213,15 +213,15 @@ func TestAuditProjectDirectives(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Audit Run (happy project dir) failed: %v", err)
 	}
-	if res.TotalChecks != 15 {
-		t.Errorf("expected 15 checks, got %d", res.TotalChecks)
+	if res.TotalChecks != 16 {
+		t.Errorf("expected 16 checks, got %d", res.TotalChecks)
 	}
 	if !res.Compliant {
 		t.Errorf("expected Compliant true, got %d/%d", res.PassedChecks, res.TotalChecks)
 	}
 	last := res.Checks[len(res.Checks)-1]
-	if last.ID != 15 || last.Name != "project_directives_progressive_disclosure" || last.Status != "pass" || !last.Passed {
-		t.Errorf("unexpected check 15 result: %+v", last)
+	if last.ID != 16 || last.Name != "project_directives_progressive_disclosure" || last.Status != "pass" || !last.Passed {
+		t.Errorf("unexpected check 16 result: %+v", last)
 	}
 
 	// GEMINI.md fallback check
@@ -249,8 +249,8 @@ func TestAuditProjectDirectives(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Audit Run (warn project dir) failed: %v", err)
 	}
-	if res.TotalChecks != 15 {
-		t.Errorf("expected 15 checks, got %d", res.TotalChecks)
+	if res.TotalChecks != 16 {
+		t.Errorf("expected 16 checks, got %d", res.TotalChecks)
 	}
 	if res.Compliant {
 		t.Errorf("expected Compliant false when AGENTS.md exceeds %d lines", MaxProjectAgentsLines)
@@ -275,8 +275,8 @@ func TestAuditProjectDirectives(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Audit Run (missing project dir) failed: %v", err)
 	}
-	if res.TotalChecks != 15 {
-		t.Errorf("expected 15 checks, got %d", res.TotalChecks)
+	if res.TotalChecks != 16 {
+		t.Errorf("expected 16 checks, got %d", res.TotalChecks)
 	}
 	if res.Compliant {
 		t.Errorf("expected Compliant false when AGENTS.md is missing")
@@ -298,13 +298,13 @@ func TestAuditAntigravityAppGovernance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Dual audit auto-detects config.json -> 19 checks (14 CLI/shared + 5 App), initially non-compliant
+	// 1. Dual audit auto-detects config.json -> 21 checks (15 CLI/shared + 6 App), initially non-compliant
 	res, err := Run(baseOpts)
 	if err != nil {
 		t.Fatalf("dual Audit Run failed: %v", err)
 	}
-	if res.TotalChecks != 19 {
-		t.Errorf("expected 19 checks in dual mode, got %d", res.TotalChecks)
+	if res.TotalChecks != 21 {
+		t.Errorf("expected 21 checks in dual mode, got %d", res.TotalChecks)
 	}
 	if res.Compliant {
 		t.Errorf("expected dual audit to fail before applying App permissions")
@@ -313,26 +313,26 @@ func TestAuditAntigravityAppGovernance(t *testing.T) {
 		t.Errorf("expected AppConfigPath=%s, got %s", appConfigPath, res.AppConfigPath)
 	}
 
-	// 2. CLI-only override ignores App config.json -> 14 checks, 100% compliant
+	// 2. CLI-only override ignores App config.json -> 15 checks, 100% compliant
 	cliOpts := baseOpts
 	cliOpts.Harness = "antigravity-cli"
 	cliRes, err := Run(cliOpts)
 	if err != nil {
 		t.Fatalf("antigravity-cli Audit Run failed: %v", err)
 	}
-	if cliRes.TotalChecks != 14 || !cliRes.Compliant {
-		t.Errorf("expected 14 compliant checks in antigravity-cli mode, got %d/%d", cliRes.PassedChecks, cliRes.TotalChecks)
+	if cliRes.TotalChecks != 15 || !cliRes.Compliant {
+		t.Errorf("expected 15 compliant checks in antigravity-cli mode, got %d/%d", cliRes.PassedChecks, cliRes.TotalChecks)
 	}
 
-	// 3. Audit --fix remediates App config.json -> 19/19 compliant
+	// 3. Audit --fix remediates App config.json -> 21/21 compliant
 	fixOpts := baseOpts
 	fixOpts.Fix = true
 	fixedRes, err := Run(fixOpts)
 	if err != nil {
 		t.Fatalf("dual Audit --fix failed: %v", err)
 	}
-	if !fixedRes.Compliant || fixedRes.TotalChecks != 19 {
-		t.Errorf("expected 19/19 compliant after --fix, got %d/%d", fixedRes.PassedChecks, fixedRes.TotalChecks)
+	if !fixedRes.Compliant || fixedRes.TotalChecks != 21 {
+		t.Errorf("expected 21/21 compliant after --fix, got %d/%d", fixedRes.PassedChecks, fixedRes.TotalChecks)
 		for _, c := range fixedRes.Checks {
 			if !c.Passed {
 				t.Logf("Failed check: %s (%s)", c.Name, c.Message)

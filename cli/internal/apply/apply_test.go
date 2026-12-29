@@ -38,6 +38,7 @@ func TestApplyHermetic(t *testing.T) {
 	initialSettings := map[string]interface{}{
 		"permissions": map[string]interface{}{
 			"allow": []string{"command(my_custom_tool)"},
+			"deny":  []string{"command(my_custom_deny)"},
 		},
 	}
 	sb, _ := json.Marshal(initialSettings)
@@ -88,6 +89,23 @@ func TestApplyHermetic(t *testing.T) {
 	}
 	if !hasCustom {
 		t.Errorf("custom permission was erased!")
+	}
+	denyPerms := updated["permissions"].(map[string]interface{})["deny"].([]interface{})
+	hasCustomDeny := false
+	hasGhMergeDeny := false
+	for _, p := range denyPerms {
+		if p == "command(my_custom_deny)" {
+			hasCustomDeny = true
+		}
+		if p == "command(gh pr merge)" {
+			hasGhMergeDeny = true
+		}
+	}
+	if !hasCustomDeny {
+		t.Errorf("custom deny permission was erased!")
+	}
+	if !hasGhMergeDeny {
+		t.Errorf("standard deny permission command(gh pr merge) was not merged!")
 	}
 	if updated["orchestrationProfile"] != "carbon-flash" {
 		t.Errorf("expected orchestrationProfile 'carbon-flash', got %v", updated["orchestrationProfile"])
@@ -312,8 +330,22 @@ func TestApplyAntigravityAppGovernance(t *testing.T) {
 		}
 	}
 	denyList := grants["deny"].([]interface{})
-	if len(denyList) != 1 || denyList[0] != "command(sudo)" {
-		t.Errorf("expected existing deny grant to be preserved, got %v", denyList)
+	denySet := make(map[string]bool)
+	for _, item := range denyList {
+		if s, ok := item.(string); ok {
+			denySet[s] = true
+		}
+	}
+	for _, wantDeny := range []string{
+		"command(sudo)",
+		"command(gh pr merge)",
+		"command(regex:gh pr merge .*)",
+		"command(gh repo delete)",
+		"command(regex:gh repo delete .*)",
+	} {
+		if !denySet[wantDeny] {
+			t.Errorf("expected %q in App globalPermissionGrants.deny, got %v", wantDeny, denyList)
+		}
 	}
 	plugins := updated["plugins"].(map[string]interface{})
 	if plugins["gmail"] == nil {
