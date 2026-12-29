@@ -132,6 +132,7 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 		return nil, fmt.Errorf("load permissions catalog: %w", err)
 	}
 	standardPermissions := catalog.GetFlatStandardPermissions(permCat, homeDir)
+	standardDenyPermissions := catalog.GetFlatStandardDenyPermissions(permCat, homeDir)
 	stdPermSet := make(map[string]bool)
 	for _, p := range standardPermissions {
 		stdPermSet[p] = true
@@ -144,6 +145,7 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 	var userSettings map[string]interface{}
 	settingsExists := false
 	userAllowSet := make(map[string]bool)
+	userDenySet := make(map[string]bool)
 	if targetCLI {
 		if data, err := os.ReadFile(settingsPath); err == nil {
 			if err := json.Unmarshal(data, &userSettings); err == nil {
@@ -159,13 +161,20 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 						}
 					}
 				}
+				if denyList, ok := pMap["deny"].([]interface{}); ok {
+					for _, item := range denyList {
+						if s, ok := item.(string); ok {
+							userDenySet[s] = true
+						}
+					}
+				}
 			}
 		}
 	}
 
 	expectedVaultPaths := map[string]bool{
 		filepath.Join(homeDir, "Documents", "AgentVault"): true,
-		filepath.Join(homeDir, "AgentVault"):             true,
+		filepath.Join(homeDir, "AgentVault"):              true,
 	}
 	for _, envVar := range []string{"AGENTKIT_VAULT_PATH", "AGENTKIT_AGENTVAULT_PATH"} {
 		if v := os.Getenv(envVar); v != "" {
@@ -222,6 +231,28 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 			addCheck("standard_permissions_active", "Standard permissions active", "fail",
 				fmt.Sprintf("Standard Permissions: %d of %d permissions missing (%d/%d active)",
 					len(missingPerms), len(standardPermissions), len(activePerms), len(standardPermissions)), false)
+		}
+
+		// 2b. Standard Deny Guardrails
+		if len(standardDenyPermissions) > 0 {
+			var missingDeny []string
+			activeDeny := 0
+			for _, p := range standardDenyPermissions {
+				if userDenySet[p] {
+					activeDeny++
+				} else {
+					missingDeny = append(missingDeny, p)
+				}
+			}
+			if len(missingDeny) == 0 {
+				addCheck("standard_deny_permissions_active", "Standard deny guardrails active", "pass",
+					fmt.Sprintf("Standard Deny Guardrails: All %d safety deny rules active (%d/%d active)",
+						len(standardDenyPermissions), activeDeny, len(standardDenyPermissions)), true)
+			} else {
+				addCheck("standard_deny_permissions_active", "Standard deny guardrails active", "fail",
+					fmt.Sprintf("Standard Deny Guardrails: %d of %d safety deny rules missing (%d/%d active)",
+						len(missingDeny), len(standardDenyPermissions), activeDeny, len(standardDenyPermissions)), false)
+			}
 		}
 	}
 
@@ -524,6 +555,28 @@ func Run(opts AuditOptions) (*AuditResult, error) {
 			addCheck("app_standard_permissions_active", "Antigravity App standard permissions active", "fail",
 				fmt.Sprintf("App Standard Permissions: %d of %d permissions missing (%d/%d active)",
 					len(appMissingPerms), len(standardPermissions), len(appActivePerms), len(standardPermissions)), false)
+		}
+
+		if len(standardDenyPermissions) > 0 {
+			appDenySet := appconfig.ExtractGlobalDenySet(appCfg)
+			var appMissingDeny []string
+			appActiveDeny := 0
+			for _, p := range standardDenyPermissions {
+				if appDenySet[p] {
+					appActiveDeny++
+				} else {
+					appMissingDeny = append(appMissingDeny, p)
+				}
+			}
+			if appErr == nil && appExists && len(appMissingDeny) == 0 {
+				addCheck("app_standard_deny_permissions_active", "Antigravity App standard deny guardrails active", "pass",
+					fmt.Sprintf("App Deny Guardrails: All %d safety deny rules active (%d/%d active)",
+						len(standardDenyPermissions), appActiveDeny, len(standardDenyPermissions)), true)
+			} else {
+				addCheck("app_standard_deny_permissions_active", "Antigravity App standard deny guardrails active", "fail",
+					fmt.Sprintf("App Deny Guardrails: %d of %d safety deny rules missing (%d/%d active)",
+						len(appMissingDeny), len(standardDenyPermissions), appActiveDeny, len(standardDenyPermissions)), false)
+			}
 		}
 
 		hasAppVault := false

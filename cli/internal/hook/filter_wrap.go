@@ -31,6 +31,9 @@ var (
 	gitSecurityRe = regexp.MustCompile(
 		`git\s+(push\s+.*(main|master)|push\s+.*(-f\b|--force\b)|merge\s+(main|master)|checkout\s+(main|master)\s*(&&|;)\s*git\s+merge|switch\s+(main|master)\s*(&&|;)\s*git\s+merge)`,
 	)
+	ghSecurityRe = regexp.MustCompile(
+		`\bgh\s+(pr\s+merge\b|repo\s+delete\b)`,
+	)
 	destructiveRe = regexp.MustCompile(
 		`(\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r|\bdd\s+if=|\bmkfs\b)`,
 	)
@@ -128,6 +131,13 @@ func FilterAndWrap(args []string, stdin io.Reader, stdout io.Writer) int {
 			writeJSONLine(stdout, filterWrapResponse{
 				Decision: "deny",
 				Reason:   "SECURITY VIOLATION: Direct pushes, force-pushes, or trunk merges to main/master are strictly blocked.",
+			})
+			return 0
+		}
+		if ghSecurityRe.MatchString(commandLine) {
+			writeJSONLine(stdout, filterWrapResponse{
+				Decision: "deny",
+				Reason:   "SECURITY VIOLATION: Autonomous gh pr merge and gh repo delete are strictly blocked. PR promotion into main is human-only.",
 			})
 			return 0
 		}

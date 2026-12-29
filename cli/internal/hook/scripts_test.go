@@ -130,3 +130,42 @@ func TestGuardSubagentDelegationPolicies(t *testing.T) {
 		t.Errorf("off policy should allow root edits, got %+v", respOff)
 	}
 }
+
+func TestGuardGitOperationsBlocksGhMergeAndDelete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash hook scripts run on Unix")
+	}
+	scriptPath := repoScriptPath(t, "harness/plugins/autonomous-orchestrator/scripts/guard-git-operations.sh")
+
+	for _, cmd := range []string{
+		"gh pr merge 42 --squash",
+		"gh pr merge --auto 42",
+		"gh repo delete Cooper-Wallace/demo --yes",
+	} {
+		payload, _ := json.Marshal(map[string]any{
+			"toolCall": map[string]any{
+				"args": map[string]any{"CommandLine": cmd},
+			},
+		})
+		resp := runHookScript(t, scriptPath, nil, string(payload))
+		if resp["decision"] != "deny" {
+			t.Errorf("expected guard-git-operations.sh to deny %q, got %+v", cmd, resp)
+		}
+	}
+
+	for _, cmd := range []string{
+		"gh pr checks 42 --repo Cooper-Wallace/agentkit",
+		"gh pr create --title 'feat(x): y' --body-file /tmp/body.md",
+		"git push -u origin feat/gh-regex",
+	} {
+		payload, _ := json.Marshal(map[string]any{
+			"toolCall": map[string]any{
+				"args": map[string]any{"CommandLine": cmd},
+			},
+		})
+		resp := runHookScript(t, scriptPath, nil, string(payload))
+		if resp["decision"] != "allow" {
+			t.Errorf("expected guard-git-operations.sh to allow %q, got %+v", cmd, resp)
+		}
+	}
+}

@@ -131,6 +131,12 @@ Welcome to Cooper Wallace's development workspace. This document establishes uni
 - **Secrets & Credentials Protection**:
   - Never track, print, or commit `.env` files, OAuth tokens, SSH keys, or private API keys.
   - Ensure sensitive files are explicitly listed in `.gitignore`.
+- **Prefix-Matchable Command & GitHub CLI Discipline**:
+  - Antigravity disables command prefix matching (and triggers interactive prompts even under **Auto** mode) whenever a command uses file-descriptor redirects (`2>&1`), command substitution (`$(...)` / backticks), parameter/brace expansions (`${var%%...}`, `{a,b}`), or compound shell scripts (`for`/`if`/`set -e`).
+  - Keep `gh` calls as clean, standalone invocations: never append `2>&1 || true` (`run_command` already captures stderr and exit codes), never wrap multi-repo queries in `for` loops (emit parallel standalone `gh ... --repo <slug>` tool calls instead), and split ID-dependent lookups across turns (`gh run list` then `gh run view <literal-id>`) instead of `RUN_ID=$(gh ...)`.
+  - Pass PR and issue bodies via `--body-file <scratch>/pr_body.md` (written with `write_file`) instead of inline `--body "...$(git log ...)..."`.
+  - Keep `git push` and commits in separate `run_command` calls from `gh` operations rather than bundling them into multi-line `set -e` scripts.
+  - Prefer pre-approved **`github` MCP (`mcp(github/*)`)** for PR/issue/commit/file reads and PR comments; reserve `gh` CLI for GitHub Actions (`gh run`), Releases (`gh release`), Projects (`gh project`), and `gh pr checks --watch`.
 
 ---
 

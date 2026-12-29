@@ -19,7 +19,14 @@
         "find",
         "file",
         "tree",
-        "fastfetch"
+        "fastfetch",
+        "jq",
+        "base64",
+        "sed",
+        "awk",
+        "sort",
+        "uniq",
+        "tr"
       ]
     },
     "safe_file_operations": {
@@ -45,6 +52,7 @@
         "git switch",
         "git fetch",
         "git pull",
+        "git push",
         "git add",
         "git commit",
         "git remote",
@@ -58,19 +66,10 @@
       ]
     },
     "github_governance": {
-      "description": "GitHub CLI automation and repository governance tools.",
+      "description": "GitHub CLI automation and repository governance tools (destructive merge/delete subcommands are blocked via deny rules).",
       "commands": [
         "gh",
-        "gh pr create",
-        "gh pr list",
-        "gh pr view",
-        "gh pr status",
-        "gh pr checks",
-        "gh pr diff",
-        "gh pr comment",
-        "gh issue",
-        "gh repo",
-        "gh auth",
+        "regex:gh (pr|issue|run|release|api|repo|search|project|auth|status) .*",
         "repokit",
         "gh-standardise",
         "gh-standardize"
@@ -132,9 +131,7 @@
         "agentkit hook task-session-sync",
         "agentkit hook guard-task-files",
         "agentkit task",
-        "agentkit task *",
         "agentkit vault",
-        "agentkit vault *",
         "workstation-setup",
         "ws-setup"
       ]
@@ -233,5 +230,11 @@
         "write_file(${HOME}/Projects/repokit)"
       ]
     }
-  }
+  },
+  "deny": [
+    "command(gh pr merge)",
+    "command(regex:gh pr merge .*)",
+    "command(gh repo delete)",
+    "command(regex:gh repo delete .*)"
+  ]
 }

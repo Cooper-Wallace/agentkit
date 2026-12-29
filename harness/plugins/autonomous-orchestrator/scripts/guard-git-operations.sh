@@ -24,6 +24,12 @@ if echo "$CMD" | grep -Eq 'git\s+(push\s+.*(main|master)|push\s+.*(-f\b|--force\
   exit 0
 fi
 
+# 1b. Block autonomous gh pr merge and gh repo delete (human-only trunk promotion)
+if echo "$CMD" | grep -Eq '(^|[[:space:];|&])gh[[:space:]]+(pr[[:space:]]+merge|repo[[:space:]]+delete)([[:space:]]|$)'; then
+  echo '{"decision": "deny", "reason": "SECURITY VIOLATION: Autonomous gh pr merge and gh repo delete are strictly blocked. PR promotion into main is human-only."}'
+  exit 0
+fi
+
 # 2. Gate destructive file removals and raw disk operations
 if echo "$CMD" | grep -Eq '(\brm\s+-[a-zA-Z]*r[a-zA-Z]*f|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r|\bdd\s+if=|\bmkfs\b)'; then
   echo '{"decision": "ask", "reason": "DESTRUCTIVE OPERATION DETECTED: This command performs irreversible recursive deletion or raw disk mutation. Explicit user approval is required."}'

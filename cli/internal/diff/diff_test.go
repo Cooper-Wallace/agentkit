@@ -17,11 +17,13 @@ func TestDiffBaselineMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	flatPerms := catalog.GetFlatStandardPermissions(permCat, tempDir)
+	flatDenyPerms := catalog.GetFlatStandardDenyPermissions(permCat, tempDir)
 
 	settingsFile := filepath.Join(tempDir, "settings.json")
 	settingsData := map[string]interface{}{
 		"permissions": map[string]interface{}{
 			"allow": flatPerms,
+			"deny":  flatDenyPerms,
 		},
 	}
 	sb, _ := json.Marshal(settingsData)
@@ -87,6 +89,9 @@ func TestDiffWithVariations(t *testing.T) {
 	if len(res.MissingStandard) == 0 {
 		t.Errorf("expected missing standard permissions")
 	}
+	if len(res.MissingStandardDeny) == 0 {
+		t.Errorf("expected missing standard deny guardrails")
+	}
 
 	foundCustom := false
 	for _, p := range res.CustomPermissions {
@@ -111,7 +116,7 @@ func TestDiffWithVariations(t *testing.T) {
 	}
 
 	formatted := FormatDiff(res)
-	if !strings.Contains(formatted, "Missing Standard Permissions") || !strings.Contains(formatted, "Custom / Machine-Specific Permissions") {
+	if !strings.Contains(formatted, "Missing Standard Permissions") || !strings.Contains(formatted, "Missing Standard Deny Guardrails") || !strings.Contains(formatted, "Custom / Machine-Specific Permissions") {
 		t.Errorf("unexpected formatted output: %s", formatted)
 	}
 
@@ -162,12 +167,14 @@ func TestDiffAntigravityApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	flatPerms := catalog.GetFlatStandardPermissions(permCat, tempDir)
+	flatDenyPerms := catalog.GetFlatStandardDenyPermissions(permCat, tempDir)
 
 	appConfigPath := filepath.Join(tempDir, "config.json")
 	appData := map[string]interface{}{
 		"userSettings": map[string]interface{}{
 			"globalPermissionGrants": map[string]interface{}{
 				"allow": append([]string{"command(app_custom_cmd)"}, flatPerms...),
+				"deny":  flatDenyPerms,
 			},
 		},
 	}
