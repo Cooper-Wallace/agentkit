@@ -11,6 +11,15 @@ These runtime directives govern the hook behaviors and environment overrides of 
   - Set `AGENTKIT_AUTO_APPLY=1` to auto-heal discrepancies via `agentkit apply`.
   - Set `AGENTKIT_SKIP_SESSION_AUDIT=1` to bypass session start compliance checks.
 
+- **`SessionStart` Task Sync (`agentkit hook task-session-sync`)**:
+  - Stale-while-revalidate GitHub issue refresh (`5m` TTL) and ready-queue injection for Git repositories, completely decoupled from `agentkit caffeine`. Skips subagents, non-Git dirs, and `AgentVault`.
+  - Attempts detached background sync first, falling back to a bounded `<= 2s` inline sync (or `AGENTKIT_TASK_SYNC_MODE=inline`). Never auto-commits `AgentVault`.
+  - Set `AGENTKIT_SKIP_TASK_SYNC=1` to bypass or `AGENTKIT_TASK_SYNC_TTL=10m` to adjust freshness TTL.
+
+- **`PreToolUse` Task File Overlap Guard (`agentkit hook guard-task-files`)**:
+  - Checks active `claimed` tasks in `AgentVault/Tasks/<project>.jsonl` when invoking subagents or spawning swarm workers (`action: "add"`) to detect overlapping `--files` globs.
+  - Emits an advisory warning by default (`decision: "allow"`); set `AGENTKIT_TASK_STRICT_FILES=1` for hard denial or `AGENTKIT_TASK_FILE_GUARD=off` to bypass.
+
 - **`PreToolUse` Subagent Delegation Gate (`scripts/guard-subagent-delegation.sh`)**:
   - Enforces subagent delegation for project file edits (`edit_file`, `write_file`).
   - Controlled via `AGENTKIT_DELEGATION_POLICY`:

@@ -237,6 +237,8 @@ func InitWithOptions(opts InitOptions) error {
 		filepath.Join(resolved, "User-Input", "pending"),
 		filepath.Join(resolved, "User-Input", "processed"),
 		filepath.Join(resolved, "Projects"),
+		filepath.Join(resolved, "Tasks"),
+		filepath.Join(resolved, "Tasks", "archive"),
 		filepath.Join(resolved, "Architecture", "decisions"),
 		filepath.Join(resolved, "Sessions"),
 	}
@@ -260,7 +262,7 @@ func InitWithOptions(opts InitOptions) error {
 		}
 	}
 
-	// 2b. Git ignore for Obsidian workspace, caches, and OS artifacts
+	// 2b. Git ignore for Obsidian workspace, caches, ephemeral task locks/TTL, and OS artifacts
 	gitignorePath := filepath.Join(resolved, ".gitignore")
 	if _, err := os.Stat(gitignorePath); os.IsNotExist(err) {
 		content := `.obsidian/workspace.json
@@ -268,6 +270,8 @@ func InitWithOptions(opts InitOptions) error {
 .obsidian/cache
 .trash/
 .DS_Store
+Tasks/.*.lock
+Tasks/.*.sync.json
 `
 		if err := os.WriteFile(gitignorePath, []byte(content), 0644); err != nil {
 			return fmt.Errorf("failed to write .gitignore: %w", err)
@@ -278,6 +282,7 @@ func InitWithOptions(opts InitOptions) error {
 	rootNotes := map[string]string{
 		filepath.Join(resolved, "Dashboard.md"):                           getDashboardTemplate(),
 		filepath.Join(resolved, "User-Input", "README.md"):                getUserInputReadmeTemplate(),
+		filepath.Join(resolved, "Tasks", "README.md"):                     getTasksReadmeTemplate(),
 		filepath.Join(resolved, "Architecture", "00-Overview.md"):         getArchitectureOverviewTemplate(),
 		filepath.Join(resolved, "Architecture", "contracts.md"):           getArchitectureContractsTemplate(),
 		filepath.Join(resolved, "Architecture", "decisions", "README.md"): getArchitectureDecisionsReadmeTemplate(),

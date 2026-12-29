@@ -9,6 +9,31 @@
       }
     ]
   },
+  "task-session-sync": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "agentkit hook task-session-sync",
+        "timeout": 5
+      }
+    ]
+  },
+  "task-file-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|swarm",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agentkit hook guard-task-files",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "subagent-delegation-guard": {
     "enabled": true,
     "PreToolUse": [

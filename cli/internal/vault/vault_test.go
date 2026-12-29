@@ -78,6 +78,8 @@ func TestVaultInit(t *testing.T) {
 		filepath.Join(vaultPath, "User-Input", "pending"),
 		filepath.Join(vaultPath, "User-Input", "processed"),
 		filepath.Join(vaultPath, "Projects"),
+		filepath.Join(vaultPath, "Tasks"),
+		filepath.Join(vaultPath, "Tasks", "archive"),
 		filepath.Join(vaultPath, "Architecture", "decisions"),
 		filepath.Join(vaultPath, "Sessions"),
 	}
@@ -94,8 +96,15 @@ func TestVaultInit(t *testing.T) {
 		t.Fatalf("failed to read .gitignore: %v", err)
 	}
 	gitignore := string(gitignoreBytes)
-	if !strings.Contains(gitignore, ".obsidian/workspace") || !strings.Contains(gitignore, ".trash/") {
+	if !strings.Contains(gitignore, ".obsidian/workspace") || !strings.Contains(gitignore, ".trash/") || !strings.Contains(gitignore, "Tasks/.*.lock") || !strings.Contains(gitignore, "Tasks/.*.sync.json") {
 		t.Errorf("unexpected .gitignore contents: %s", gitignore)
+	}
+	if _, err := os.Stat(filepath.Join(vaultPath, "Tasks", "README.md")); err != nil {
+		t.Errorf("expected Tasks/README.md to exist: %v", err)
+	}
+	projBytes, err := os.ReadFile(filepath.Join(vaultPath, "Projects", "agentkit.md"))
+	if err != nil || !strings.Contains(string(projBytes), "![[Tasks/agentkit]]") {
+		t.Errorf("expected Projects/agentkit.md to embed ![[Tasks/agentkit]]")
 	}
 
 	// 3. Verify notes

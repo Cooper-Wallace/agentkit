@@ -66,12 +66,12 @@ Commands:
       Manage Obsidian AgentVault notes, ingest offline inputs, and sync project state.
       Options: --path <dir>, --project <name>, --dry-run, --no-push, --json, --section <name>, --content <text>, --tag <tag>
 
-  dag [status|plan|run] [options]
-      Plan, inspect, and execute multi-agent task execution DAGs.
-      Options: --file <path>, --step <id>, --name <name>, --output <path>, --json
+  task <subcommand> [options]
+      Manage agent-native project task DAGs in AgentVault with GitHub Issues sync.
+      Subcommands: add, list, show, ready, claim, done, update, dep, note, graph, sync, import, promote, compact, canvas
 
-  hook <guard-quota|notify-wake|filter-and-wrap|headroom-wrap> [options]
-      Execute native Go harness lifecycle hooks (quota guard, wake notify, Headroom CCR).
+  hook <guard-quota|notify-wake|filter-and-wrap|headroom-wrap|task-session-sync|guard-task-files> [options]
+      Execute native Go harness lifecycle hooks (quota guard, wake notify, Headroom CCR, task sync & file guard).
 
   update [options]
       Inspect and self-update agentkit from official GitHub Releases (SHA-256 verified).
@@ -140,8 +140,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "vault":
 		return runVault(cmdArgs, stdout, stderr)
 
-	case "dag":
-		return runDag(cmdArgs, stdout, stderr)
+	case "task":
+		return runTask(cmdArgs, stdout, stderr)
 
 	case "hook":
 		return runHook(cmdArgs, stdout, stderr)

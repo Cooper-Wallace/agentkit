@@ -43,7 +43,7 @@ By separating Layer 2 from Layer 1, `agentkit` maintains strict focus on AI agen
 - **Compiled Go 1.23+ Static Binary (`cli/cmd/agentkit`)**: Fast, zero-dependency native executable compiled with `-ldflags="-s -w"`, delivering sub-millisecond execution times and deterministic behavior across developer environments.
 - **Embedded Catalogs (`embed.FS`)**: Baseline permissions catalog (`permissions.json`), MCP server manifests (`mcp.json`), cognitive model tiering profiles (`profiles.json`), quota thresholds (`quota.json`), and default settings (`settings.default.json`) are compiled directly into the binary via `embed.FS`, ensuring zero external file lookup failures during execution.
 - **Native Sleep Inhibitors & Caffeine Daemon (`cli/internal/caffeine`, `cli/internal/server`)**: Integrated HTTP loopback daemon and native DBus `org.freedesktop.ScreenSaver` inhibitor supporting multi-session lease arbitration, automatic activity cooldowns, and instant CLI overrides (`agentkit wake`, `agentkit sleep`).
-- **SQLite DAG Execution Engine (`cli/internal/dag`)**: Multi-agent task execution planner and runner featuring topological sorting, cycle detection, parallel dispatch layer calculation, and transactional state persistence in SQLite.
+- **Agent-Native Task Tracker (`cli/internal/task`)**: Pure-Go per-project JSONL task DAG engine stored in `AgentVault/Tasks/<project>.jsonl` featuring collision-free hash IDs (`ak-xxxx`), Kahn cycle detection, ready-queue queries (`agentkit task ready --json`), disjoint `--files` overlap checking, GitHub Issues synchronization (`gh` CLI, pull-by-default), closed-task compaction, and strictly one-way Obsidian Markdown/Canvas projections (ADR 0017).
 - **Obsidian AgentVault Integration (`cli/internal/vault`)**: Native Markdown and YAML frontmatter engine adhering to the open Obsidian Skills specification for durable long-term memory, offline user input ingestion, and automated project living note synchronization.
 - **Harness Flag (`--harness`)**: Commands accept `--harness <name>` (default: `antigravity`). Modular adapters handle harness-specific configuration formats, permission schemas, and settings files.
 - **Canonical `AGENTS.md` Directives**: All repository and global directives are centered on `AGENTS.md` as the canonical standard. Harness-specific directive files (such as `GEMINI.md` or `CLAUDE.md`) are maintained as symlinks to `AGENTS.md`.
@@ -86,7 +86,7 @@ agentkit profile set opus-flash
 
 - **Go 1.23+ Static Binary & Zero-Dependency Execution**: Fast compiled binary (`cli/cmd/agentkit`) with embedded standard configurations (`embed.FS`), eliminating external runtime interpreter dependencies for core governance operations.
 - **Ambient Sleep Inhibition & Caffeine Daemon**: Integrated HTTP loopback daemon (`agentkit caffeine daemon`) and DBus `org.freedesktop.ScreenSaver` inhibitor with multi-session lease arbitration, automatic activity cooldowns, KDE HUD telemetry, and instant CLI overrides (`agentkit wake`, `agentkit sleep`).
-- **Multi-Agent SQLite DAG Engine**: Author, validate, and execute complex multi-agent task execution DAGs (`agentkit dag plan`, `agentkit dag status`, `agentkit dag run`) with cycle detection, topological layering, ready-node discovery, and transactional SQLite persistence.
+- **Agent-Native Task Tracker & GitHub Bridge**: Manage per-project task DAGs (`agentkit task add|list|ready|claim|done|sync|promote|compact|canvas`) stored in `AgentVault/Tasks/<project>.jsonl` with GitHub Issues sync, `SessionStart` stale-while-revalidate refresh, `PreToolUse` disjoint-file guards, and auto-rendered Obsidian views (`![[Tasks/<project>]]`).
 - **Obsidian AgentVault & Offline Collaboration**:
   - Replaces opaque MCP memory stores with a durable, human-readable local Obsidian Markdown vault (`~/Documents/AgentVault` or `~/AgentVault`) adhering to the open **Obsidian Skills** specification by Steph Ango (kepano).
   - Automatically whitelisted in Antigravity's `trustedWorkspaces` (alongside core repositories `~/Projects/agentkit` and `~/Projects/repokit`) via `agentkit apply` and `agentkit vault init` to eliminate read/write confirmation prompts during autonomous workflows and cross-repo introspection.
@@ -410,21 +410,29 @@ agentkit caffeine autostart --enable
 
 ---
 
-### 13. Multi-Agent Task Execution DAG Engine
-Plan, inspect, and execute multi-agent task execution DAGs with cycle detection, topological layering, and SQLite persistence:
+### 13. Agent-Native Task Tracker (`agentkit task`)
+Manage dependency-aware project tasks in `AgentVault/Tasks/<project>.jsonl` with GitHub Issues integration and strictly one-way Obsidian Markdown & Canvas views (see [ADR 0017](docs/decisions/0017-agent-native-task-tracker.md)):
 
 ```bash
-# Inspect current multi-agent DAG execution progress and ready worker nodes:
-agentkit dag status
-agentkit dag status --file task-dag.json
+# Pull open GitHub issues into AgentVault/Tasks/<project>.jsonl (pull-only default):
+agentkit task sync --project agentkit
 
-# Validate and generate execution DAG with parallel dispatch layers:
-agentkit dag plan --name "auth-migration"
-agentkit dag plan --name "auth-migration" --output task-dag.json
+# Add tasks with dependencies, complexity tiers, AC-* traceability, and disjoint --files:
+agentkit task add --project agentkit --title "Implement schema" --complexity low --files "cli/internal/task/types.go" --ac "AC-TASK-1"
+agentkit task add --project agentkit --title "Wire CLI" --complexity med --depends-on ak-7f3a --files "cli/cmd/agentkit/task.go"
 
-# Execute next ready worker node or specific step:
-agentkit dag run
-agentkit dag run --step "backend"
+# Query unblocked ready work deterministically (ideal after compaction or quota-wrapup):
+agentkit task ready --project agentkit --json
+
+# Claim & complete tasks across isolated worktrees without dirtying the code repo:
+agentkit task claim ak-7f3a --by worker-1 --branch feat/task-tracker
+agentkit task done ak-7f3a --commit abcdef1
+
+# Validate parallel execution stages, render Obsidian Canvas, push progress, or compact archived tasks:
+agentkit task graph --project agentkit
+agentkit task canvas --project agentkit
+agentkit task sync --project agentkit --push --dry-run
+agentkit task compact --project agentkit --older-than 14d
 ```
 
 ---
@@ -477,8 +485,8 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 │   │   └── agentkit/             # Go 1.23+ static CLI entrypoint
 │   │       ├── main.go           # Top-level CLI router and flag dispatch
 │   │       ├── caffeine.go       # Sleep inhibitor and caffeine subcommands
-│   │       ├── dag.go            # SQLite task DAG planner and runner
 │   │       ├── hook.go           # Native Go lifecycle hook dispatchers
+│   │       ├── task.go           # Agent-native task DAG & GitHub Issues subcommands
 │   │       └── vault.go          # Obsidian AgentVault integration subcommands
 │   └── internal/                 # Core internal Go packages
 │       ├── appconfig/            # Application configuration loaders and paths
@@ -488,12 +496,12 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
 │       ├── autostart/            # Desktop autostart service manager
 │       ├── caffeine/             # Sleep inhibitor engine, leases & DBus integration
 │       ├── catalog/              # Embedded catalog and role registry loaders
-│       ├── dag/                  # Multi-agent SQLite DAG planner and execution runner
 │       ├── diff/                 # Configuration diff engine
 │       ├── harness/              # Harness adapter interface and multi-model panel resolver
-│       ├── hook/                 # Native lifecycle hook handlers (guard-quota, notify-wake, filter-and-wrap, headroom-wrap)
+│       ├── hook/                 # Native lifecycle hook handlers (guard-quota, notify-wake, filter-and-wrap, headroom-wrap, task-session-sync, guard-task-files)
 │       ├── quota/                # Quota telemetry parser and fallback routing
 │       ├── server/               # HTTP loopback daemon for wake-lock arbitration
+│       ├── task/                 # Agent-native JSONL task DAG, GitHub sync, and Obsidian renderer
 │       ├── template/             # Project directives and hook scaffolder
 │       └── vault/                # Obsidian AgentVault parser, ingest, and sync
 │
@@ -548,7 +556,8 @@ Downstream consumer repositories—including quantitative trading pipelines (**`
         ├── 0013-dock-based-caffeine-hud-and-visual-design.md
         ├── 0014-system-tray-caffeine-architecture.md
         ├── 0015-os-native-caffeine-applets.md
-        └── 0016-portable-multi-agent-governance-and-harness-adapters.md
+        ├── 0016-portable-multi-agent-governance-and-harness-adapters.md
+        └── 0017-agent-native-task-tracker.md
 ```
 
 ---

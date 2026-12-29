@@ -16,8 +16,8 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
 │
 ├── cli/
 │   ├── cmd/
-│   │   └── agentkit/         # Primary Go 1.23+ CLI tool (audit, apply, diff, snapshot, template, profile, quota, hook, caffeine, wake, sleep, vault, dag)
-│   └── internal/             # Core internal Go packages (appconfig, applet, apply, audit, autostart, caffeine, catalog, dag, diff, harness, hook, quota, server, template, vault)
+│   │   └── agentkit/         # Primary Go 1.23+ CLI tool (audit, apply, diff, snapshot, template, profile, quota, hook, caffeine, wake, sleep, vault, task, update)
+│   └── internal/             # Core internal Go packages (appconfig, applet, apply, audit, autostart, caffeine, catalog, diff, harness, hook, quota, server, task, template, update, vault)
 │
 ├── applets/                  # Embedded OS-native desktop presentation applets
 │   ├── embed.go              # //go:embed packaging for Plasmoid & SwiftUI assets
@@ -79,7 +79,8 @@ Welcome to the **agentkit** repository. This repository defines, audits, and enf
         ├── 0013-dock-based-caffeine-hud-and-visual-design.md
         ├── 0014-system-tray-caffeine-architecture.md
         ├── 0015-os-native-caffeine-applets.md
-        └── 0016-portable-multi-agent-governance-and-harness-adapters.md
+        ├── 0016-portable-multi-agent-governance-and-harness-adapters.md
+        └── 0017-agent-native-task-tracker.md
 ```
 
 ---

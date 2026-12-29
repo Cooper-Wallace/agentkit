@@ -62,8 +62,8 @@ Create a structured handoff note directly in the Obsidian AgentVault at `$HOME/D
 2. **Quota Telemetry**: Current remaining quota percentage per group and earliest reset timestamp (`agentkit quota status`).
 3. **Completed Tasks**: Tasks finished during this session with references to modified files and wikilinks.
 4. **In-Flight Work**: Unfinished or partially tested modules.
-5. **Remaining Backlog**: Items next in sequence for execution.
-6. **Resume Command**: Recommended command or model profile to continue when quotas reset or under fallback models.
+5. **Remaining Backlog**: Items next in sequence for execution (capture deterministic output of `agentkit task ready --project <project> --json`).
+6. **Resume Command**: Recommended command (`agentkit task ready --project <project> --json`) or model profile to continue when quotas reset or under fallback models.
 
 ---
 
