@@ -159,6 +159,7 @@ func StandardWorkspaces(homeDir string) []string {
 		filepath.Join(homeDir, "AgentVault"),
 		filepath.Join(homeDir, "Projects", "agentkit"),
 		filepath.Join(homeDir, "Projects", "repokit"),
+		filepath.Join(homeDir, "Projects", "designkit"),
 	}
 	for _, envVar := range []string{"AGENTKIT_VAULT_PATH", "AGENTKIT_AGENTVAULT_PATH"} {
 		if val := os.Getenv(envVar); val != "" {

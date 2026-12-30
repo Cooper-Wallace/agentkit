@@ -713,3 +713,85 @@ func TestApplyFromSourceAndGuardedFailures(t *testing.T) {
 		t.Errorf("expected error when --from-source cannot find local repo")
 	}
 }
+
+func TestApplyDesignkitBridgeAndSafeDegrade(t *testing.T) {
+	// 1. Safe degrade: when ~/Projects/designkit/skills is absent, skills.json must not include it
+	absentHome := filepath.Join(t.TempDir(), "home-absent")
+	absentGemini := filepath.Join(absentHome, ".gemini")
+	absentData := filepath.Join(t.TempDir(), "data-absent")
+	absentSettings := filepath.Join(absentGemini, "antigravity-cli", "settings.json")
+
+	if _, err := Apply(ApplyOptions{
+		SettingsPath: absentSettings,
+		GeminiDir:    absentGemini,
+		HomeDir:      absentHome,
+		DataDir:      absentData,
+		NoMCP:        true,
+	}); err != nil {
+		t.Fatalf("Apply (absent designkit) failed: %v", err)
+	}
+	absentSkillsBytes, err := os.ReadFile(filepath.Join(absentGemini, "config", "skills.json"))
+	if err != nil {
+		t.Fatalf("read skills.json failed: %v", err)
+	}
+	if strings.Contains(string(absentSkillsBytes), "designkit") {
+		t.Errorf("skills.json should not register missing designkit/skills path: %s", string(absentSkillsBytes))
+	}
+
+	// 2. Present designkit/skills: trustedWorkspaces, command(designkit), and idempotent skills.json registration
+	homeDir := filepath.Join(t.TempDir(), "home-present")
+	geminiDir := filepath.Join(homeDir, ".gemini")
+	dataDir := filepath.Join(t.TempDir(), "data-present")
+	settingsFile := filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+	dkSkills := filepath.Join(homeDir, "Projects", "designkit", "skills")
+	if err := os.MkdirAll(filepath.Join(dkSkills, "designkit"), 0755); err != nil {
+		t.Fatalf("mkdir designkit skills failed: %v", err)
+	}
+	_ = os.WriteFile(filepath.Join(dkSkills, "designkit", "SKILL.md"), []byte("# designkit"), 0644)
+
+	opts := ApplyOptions{
+		SettingsPath: settingsFile,
+		GeminiDir:    geminiDir,
+		HomeDir:      homeDir,
+		DataDir:      dataDir,
+		NoMCP:        true,
+	}
+	// Run twice to verify idempotency
+	for i := 0; i < 2; i++ {
+		if _, err := Apply(opts); err != nil {
+			t.Fatalf("Apply run %d failed: %v", i+1, err)
+		}
+	}
+
+	settingsBytes, err := os.ReadFile(settingsFile)
+	if err != nil {
+		t.Fatalf("read settings failed: %v", err)
+	}
+	if !strings.Contains(string(settingsBytes), filepath.Join(homeDir, "Projects", "designkit")) {
+		t.Errorf("expected designkit path in trustedWorkspaces / permissions: %s", string(settingsBytes))
+	}
+	if !strings.Contains(string(settingsBytes), "command(designkit)") {
+		t.Errorf("expected command(designkit) in permissions.allow: %s", string(settingsBytes))
+	}
+
+	skillsBytes, err := os.ReadFile(filepath.Join(geminiDir, "config", "skills.json"))
+	if err != nil {
+		t.Fatalf("read skills.json failed: %v", err)
+	}
+	var skillsObj map[string]interface{}
+	if err := json.Unmarshal(skillsBytes, &skillsObj); err != nil {
+		t.Fatalf("parse skills.json: %v", err)
+	}
+	entries := skillsObj["entries"].([]interface{})
+	count := 0
+	for _, e := range entries {
+		if em, ok := e.(map[string]interface{}); ok {
+			if p, _ := em["path"].(string); filepath.Clean(p) == filepath.Clean(dkSkills) {
+				count++
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("expected designkit skills registered exactly once, got %d in %s", count, string(skillsBytes))
+	}
+}

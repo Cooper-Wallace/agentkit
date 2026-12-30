@@ -797,6 +797,24 @@ func Apply(opts ApplyOptions) (*ApplyResult, error) {
 		if !alreadyRegistered {
 			updatedEntries = append(updatedEntries, map[string]interface{}{"path": skillsDir})
 		}
+
+		// Thin designkit skill bridge: register ~/Projects/designkit/skills when present on disk.
+		designkitSkillsDir := filepath.Clean(filepath.Join(homeDir, "Projects", "designkit", "skills"))
+		if fileExistsDir(designkitSkillsDir) {
+			designkitRegistered := false
+			for _, e := range updatedEntries {
+				if em, ok := e.(map[string]interface{}); ok {
+					if p, _ := em["path"].(string); filepath.Clean(p) == designkitSkillsDir {
+						designkitRegistered = true
+						break
+					}
+				}
+			}
+			if !designkitRegistered {
+				updatedEntries = append(updatedEntries, map[string]interface{}{"path": designkitSkillsDir})
+			}
+		}
+
 		skillsData["entries"] = updatedEntries
 
 		if !opts.DryRun {
