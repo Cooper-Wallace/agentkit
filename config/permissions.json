@@ -75,6 +75,12 @@
         "gh-standardize"
       ]
     },
+    "design_governance": {
+      "description": "Cross-platform design token compilation, DNA listing, project scaffolding, and anti-slop auditing.",
+      "commands": [
+        "designkit"
+      ]
+    },
     "system_and_environment": {
       "description": "Querying workstation environment, hostnames, and user identities.",
       "commands": [
@@ -227,7 +233,9 @@
         "read_file(${HOME}/Projects/agentkit)",
         "write_file(${HOME}/Projects/agentkit)",
         "read_file(${HOME}/Projects/repokit)",
-        "write_file(${HOME}/Projects/repokit)"
+        "write_file(${HOME}/Projects/repokit)",
+        "read_file(${HOME}/Projects/designkit)",
+        "write_file(${HOME}/Projects/designkit)"
       ]
     }
   },
