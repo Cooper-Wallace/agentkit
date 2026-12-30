@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 (2026-12-29)
+
+### Features
+
+* **permissions:** add gh regex rules, deny guardrails, git push allow, and command hygiene directives (#39) (9fcb8c4)
+
 ## 2.0.0 (2026-12-29)
 
 ### Breaking Changes
