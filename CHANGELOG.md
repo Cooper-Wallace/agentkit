@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 (2026-12-30)
+
+### Features
+
+* **skills:** add personal-voice skill and public writing boundary directive (#41) (1f7b8ce)
+
 ## 2.1.0 (2026-12-29)
 
 ### Features
